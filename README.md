@@ -16,7 +16,8 @@ Assign an issue to your agent, trigger a command, and it plans or executes on it
 
 Review [SECURITY.md](SECURITY.md) for additional safety measures.
 
-
+# Video WalkThrough:
+https://github.com/user-attachments/assets/a186d735-0e93-4bd5-ac6b-28686cfd2012
 
 
 ## Install
