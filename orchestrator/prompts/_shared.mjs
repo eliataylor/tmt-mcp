@@ -18,7 +18,7 @@ export function fence(label, text) {
 
 export function controlLabels(project) {
   return [
-    project.trigger_label || 'agent:sdd',
+    project.trigger_label || 'agent:plan',
     project.execute_label || 'agent:execute',
     project.triage_label || 'agent:triage',
     project.research_label || 'agent:research',

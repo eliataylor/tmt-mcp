@@ -59,7 +59,7 @@ function contextFor(name, { event, action }) {
 
 const issueContext = contextFor('issues.labeled.json', {
   event: 'issues',
-  action: 'agent:sdd',
+  action: 'agent:plan',
 });
 
 describe('git URL resolution', () => {
@@ -201,7 +201,7 @@ describe('prompt rendering', () => {
     branch: 'agent/issue-42',
     prNumber: 101,
     prUrl: 'https://github.com/my-org/primary-app/pull/101',
-    action: 'agent:sdd',
+    action: 'agent:plan',
     taskId: 'abc123def456',
     planPath: '.agent/plans/42/PLAN.md',
     planExists: true,
@@ -230,7 +230,7 @@ describe('prompt rendering', () => {
       context: issueContext,
       branch: 'agent/issue-42',
       prNumber: 101,
-      action: 'agent:sdd',
+      action: 'agent:plan',
       taskId: 'abc123def456',
       canary: 'tmt-canary-0123456789abcdef0123456789abcdef',
     });
@@ -246,7 +246,7 @@ describe('prompt rendering', () => {
       },
       branch: 'agent/issue-1',
       prNumber: 1,
-      action: 'agent:sdd',
+      action: 'agent:plan',
       taskId: 't',
     });
     // The literal delimiter only ever appears as the real open and close markers.
@@ -321,7 +321,7 @@ describe('prompt rendering', () => {
   // An agent that checks $DATABASE_URL finds nothing, because the URL is written to a file in the
   // clone. Without this section it concluded, reasonably and wrongly, that it had no database.
   describe('the database section', () => {
-    const withBranch = (overrides = {}, action = 'agent:sdd') =>
+    const withBranch = (overrides = {}, action = 'agent:plan') =>
       buildPrompt({
         context: issueContext,
         branch: 'agent/issue-42',
@@ -387,7 +387,7 @@ describe('prompt rendering', () => {
         context: issueContext,
         branch: 'agent/issue-42',
         prNumber: 101,
-        action: 'agent:sdd',
+        action: 'agent:plan',
         taskId: 't-no-db',
       });
       assert.match(noDb, /Database: none — this project has no database branch configured/);
@@ -414,7 +414,7 @@ describe('prompt rendering', () => {
     });
 
     test('forbid the control labels that would escalate the issue', () => {
-      assert.match(triagePrompt, /agent:sdd/);
+      assert.match(triagePrompt, /agent:plan/);
       assert.match(triagePrompt, /agent:execute/);
       assert.match(triagePrompt, /agent:triage/);
       assert.match(triagePrompt, /never touch control labels/);
@@ -469,7 +469,7 @@ describe('prompt rendering', () => {
     test('a prompt carries the rules for its own mode only', () => {
       const otherModes = {
         'agent:triage': [/Ground rules \(system design\)/, /Ground rules \(execute\)/, /push to `origin/],
-        'agent:sdd': [/Ground rules \(triage\)/, /Ground rules \(execute\)/, /push to `origin/],
+        'agent:plan': [/Ground rules \(triage\)/, /Ground rules \(execute\)/, /push to `origin/],
         'agent:execute': [/Ground rules \(triage\)/, /Ground rules \(system design\)/, /## Triage\n/],
       };
 
@@ -482,7 +482,7 @@ describe('prompt rendering', () => {
     });
 
     test('the inlined protocol stays mode-independent', () => {
-      for (const action of ['agent:triage', 'agent:sdd', 'agent:execute']) {
+      for (const action of ['agent:triage', 'agent:plan', 'agent:execute']) {
         const protocol = forMode(action).split('## The issue')[0];
         assert.match(protocol, /Shared context gathering/);
         assert.doesNotMatch(protocol, /^## (Triage|Plan|Execute) mode/m);
@@ -492,7 +492,7 @@ describe('prompt rendering', () => {
     test('each mode still states its deliverable', () => {
       for (const [action, done] of [
         ['agent:triage', /## Triage/],
-        ['agent:sdd', /Definition of done \(system design\)/],
+        ['agent:plan', /Definition of done \(system design\)/],
         ['agent:execute', /Definition of done \(execute\)/],
       ]) {
         assert.match(forMode(action), done);

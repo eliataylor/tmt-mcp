@@ -82,9 +82,9 @@ export function renderMentionHelpComment({ project }) {
   const login = project.agent_login || 'agent';
   const labels = configuredControlLabels(project);
   const labelList = labels.map((name) => `\`${name}\``).join(', ');
-  const example = labels.includes(project.trigger_label || 'agent:sdd')
-    ? project.trigger_label || 'agent:sdd'
-    : labels[0] || 'agent:sdd';
+  const example = labels.includes(project.trigger_label || 'agent:plan')
+    ? project.trigger_label || 'agent:plan'
+    : labels[0] || 'agent:plan';
   return [
     MENTION_HELP_MARKER,
     '',

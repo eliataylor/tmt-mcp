@@ -266,7 +266,7 @@ describe('plan comment', () => {
   const prevSha = 'a'.repeat(40);
 
   test('plan actions are the three planning triggers', () => {
-    for (const action of ['agent:sdd', 'agent:opened', 'comment_created']) {
+    for (const action of ['agent:plan', 'agent:opened', 'comment_created']) {
       assert.equal(isPlanAction(action), true, action);
     }
     for (const action of ['agent:execute', 'agent:triage']) {
@@ -317,14 +317,14 @@ describe('mention help', () => {
   test('mention_help skips the task branch and is recognized as a sticky card', () => {
     assert.equal(isMentionHelpAction('mention_help'), true);
     assert.equal(needsTaskBranch('mention_help'), false);
-    assert.equal(needsTaskBranch('agent:sdd'), true);
+    assert.equal(needsTaskBranch('agent:plan'), true);
   });
 
   test('renders a sticky usage card with configured tokens', () => {
     const body = renderMentionHelpComment({ project: PROJECT });
     assert.ok(body.startsWith(MENTION_HELP_MARKER));
     assert.match(body, /assign `dev-agent`/);
-    assert.match(body, /`agent:sdd`/);
+    assert.match(body, /`agent:plan`/);
     assert.match(body, /backticked control token/);
     assert.equal(isTmtCardComment(body), true);
   });

@@ -90,7 +90,7 @@ reopen events are ignored for wake and cancel (cancel is issue closed only).
 - Opened issues and comments require `author_association` of `OWNER`, `MEMBER`, or
 `COLLABORATOR`.
 - The issue must already list `agent_login` as an assignee, and the opening body or comment
-must contain a backticked control token (e.g. `` `agent:sdd` ``). Assign alone does not start
+must contain a backticked control token (e.g. `` `agent:plan` ``). Assign alone does not start
 work.
 - Comments from `user.type === Bot`, or from `agent_login`, are ignored so the agent cannot
 answer itself. That depends on the token posting as the agent. A shared personal token posts

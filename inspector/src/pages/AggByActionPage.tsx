@@ -95,7 +95,7 @@ export function AggByActionPage() {
         By action
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Grouped by <code>agent_tasks.action</code> (e.g. <code>agent:sdd</code>,{' '}
+        Grouped by <code>agent_tasks.action</code> (e.g. <code>agent:plan</code>,{' '}
         <code>agent:execute</code>). Token totals use the latest attempt only. Click a row to
         filter tasks.
       </Typography>

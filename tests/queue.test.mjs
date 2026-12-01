@@ -8,7 +8,7 @@ import { PROJECT, expireLease, fixture } from './helpers.mjs';
 
 let db;
 
-function add(deliveryId, { issueNumber = 42, issueId = 2938471055, action = 'agent:sdd', maxAttempts = 3 } = {}) {
+function add(deliveryId, { issueNumber = 42, issueId = 2938471055, action = 'agent:plan', maxAttempts = 3 } = {}) {
   const payload = fixture('issues.labeled.json');
   payload.issue.number = issueNumber;
   payload.issue.id = issueId;
@@ -87,8 +87,8 @@ describe('claim', () => {
       deliveryId: 'd2',
       project: otherProject,
       payload: other,
-      context: buildContext({ event: 'issues', action: 'agent:sdd', payload: other, project: otherProject }),
-      action: 'agent:sdd',
+      context: buildContext({ event: 'issues', action: 'agent:plan', payload: other, project: otherProject }),
+      action: 'agent:plan',
     });
 
     assert.equal(queue.claim(db, { projectSlugs: ['side-project'] }).project_slug, 'side-project');

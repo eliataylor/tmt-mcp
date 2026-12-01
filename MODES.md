@@ -9,7 +9,7 @@ Each trigger command runs one mode. The commands are listed in the [README](READ
 | **Triage**        | `agent:triage`     | Estimate + related issues/files                    | 1 short comment (no `.agent/plans`)                        |
 | **Research**      | `agent:research`   | `.agent/plans/{n}/RESEARCH.md`                     | 1 file commit + sticky card                                |
 | **Wireframes**    | `agent:wireframe`  | `.agent/plans/{n}/UX.md` + `wireframes/*.drawio`   | UX.md + draw.io files + sticky card                        |
-| **System design** | `agent:sdd`        | `.agent/plans/{n}/PLAN.md` (execute SoT)           | 1 file commit + sticky card                                |
+| **System design** | `agent:plan`        | `.agent/plans/{n}/PLAN.md` (execute SoT)           | 1 file commit + sticky card                                |
 | **Execute**       | `agent:execute`    | Product code + TEST.md Instructions                | Agent commits product; orchestrator publishes TEST card    |
 | **Test**          | `agent:test`       | TEST.md Results                                    | 1 file commit + sticky card                                |
 | **Stage**         | `agent:stage`      | Land task branch on `default_branch` + host deploy | Orchestrator only (no Cursor runner); optional per project |
@@ -39,7 +39,7 @@ Read the thread and the code, post one short comment with a rough estimate and a
 
 Push URL and admitting work: [SECURITY.md](SECURITY.md#runner-sandbox), [SECURITY.md](SECURITY.md#admitting-work).
 
-## System design mode (`agent:sdd`)
+## System design mode (`agent:plan`)
 
 The agent writes `.agent/plans/{n}/PLAN.md`. Execute treats that file as the plan of record, and reads `UX.md` and the wireframes when they exist. Execute also writes the TEST instructions.
 

@@ -161,7 +161,7 @@ describe('source attribution across a whole delivery', () => {
   test('an issues delivery has no trigger comment', () => {
     const context = buildContext({
       event: 'issues',
-      action: 'agent:sdd',
+      action: 'agent:plan',
       payload: fixture('issues.labeled.json'),
       project: PROJECT,
     });

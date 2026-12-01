@@ -82,14 +82,14 @@ describe('shared instance', () => {
       event: 'issue_comment',
       delivery: 'd-queued',
       mutate: (payload) => {
-        payload.comment.body = 'Please revise with `agent:sdd`';
+        payload.comment.body = 'Please revise with `agent:plan`';
         return payload;
       },
     });
     assert.equal(res.status, 201);
     const body = await res.json();
     assert.equal(body.project_slug, 'main-app');
-    assert.equal(body.action, 'agent:sdd');
+    assert.equal(body.action, 'agent:plan');
     assert.equal(body.duplicate, false);
   });
 
@@ -98,7 +98,7 @@ describe('shared instance', () => {
       event: 'issue_comment',
       delivery: 'd-queued',
       mutate: (payload) => {
-        payload.comment.body = 'Please revise with `agent:sdd`';
+        payload.comment.body = 'Please revise with `agent:plan`';
         return payload;
       },
     });
@@ -224,7 +224,7 @@ describe('shared instance', () => {
       event: 'issue_comment',
       delivery: 'usage-fail-1',
       mutate: (payload) => {
-        payload.comment.body = '`agent:sdd` again';
+        payload.comment.body = '`agent:plan` again';
         return payload;
       },
     });
@@ -303,7 +303,7 @@ describe('isolated instance (PROJECT_SLUG=side-project)', () => {
       secret: SIDE_SECRET,
       mutate: (payload) => {
         payload.repository.full_name = 'personal/side-project';
-        payload.comment.body = '`agent:sdd` side wake';
+        payload.comment.body = '`agent:plan` side wake';
         return payload;
       },
     });

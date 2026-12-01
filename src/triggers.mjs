@@ -6,9 +6,9 @@
  *   { kind: 'cancel', reason }   - drop this issue's pending tasks
  *   { kind: 'ignore', reason }   - acknowledge with 200 so GitHub does not retry
  *
- * Wake tokens (defaults) — must appear backticked in the issue/comment body, e.g. `agent:sdd`:
+ * Wake tokens (defaults) — must appear backticked in the issue/comment body, e.g. `agent:plan`:
  *   agent:triage — labels + sizing comment; no branch
- *   agent:research / agent:wireframe / agent:sdd / agent:monitor — stage markdown under .agent/plans/{n}/
+ *   agent:research / agent:wireframe / agent:plan / agent:monitor — stage markdown under .agent/plans/{n}/
  *   agent:execute — implement from PLAN.md; write TEST.md Instructions
  *   agent:test — run TEST.md Instructions; write Results
  *   agent:stage — (optional stage_label) merge task branch into default_branch + host deploy
@@ -18,9 +18,9 @@
  */
 
 export const ACTIONS = {
-  SDD: 'agent:sdd',
+  SDD: 'agent:plan',
   /** @deprecated Use ACTIONS.SDD. Kept as an alias for older imports. */
-  ASSIGNED: 'agent:sdd',
+  ASSIGNED: 'agent:plan',
   /** @deprecated No longer enqueued; kept for in-flight task mapping. */
   OPENED: 'agent:opened',
   EXECUTE: 'agent:execute',
@@ -41,7 +41,7 @@ export const ACTIONS = {
 
 function projectLabels(project) {
   return {
-    trigger: project.trigger_label || 'agent:sdd',
+    trigger: project.trigger_label || 'agent:plan',
     execute: project.execute_label || 'agent:execute',
     triage: project.triage_label || 'agent:triage',
     research: project.research_label || 'agent:research',
@@ -151,8 +151,8 @@ function actionForControlToken(name, project) {
 }
 
 /**
- * First configured control token that appears wrapped in backticks, e.g. `agent:sdd`.
- * Status order: triage → research → wireframe → sdd → execute → test → stage → monitor.
+ * First configured control token that appears wrapped in backticks, e.g. `agent:plan`.
+ * Status order: triage → research → wireframe → plan → execute → test → stage → monitor.
  */
 export function controlLabelTokenInText(text, project) {
   const haystack = String(text || '');

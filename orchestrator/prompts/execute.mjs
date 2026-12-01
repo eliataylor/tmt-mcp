@@ -16,7 +16,7 @@ export function renderExecuteSections({
     '',
     planExists
       ? `1. Follow the plan in \`${planPath}\` on this branch, plus any later human corrections in the issue thread. That file is the source of truth. Do not rewrite PLAN.md to match what you built; say where you deviated in your PR summary.`
-      : '1. No PLAN.md is on this branch yet. Follow what the thread agreed on. Prefer asking a human to run System Design (`agent:sdd`) if the change is large; for a small fix, proceed carefully.',
+      : '1. No PLAN.md is on this branch yet. Follow what the thread agreed on. Prefer asking a human to run System Design (`agent:plan`) if the change is large; for a small fix, proceed carefully.',
     '2. **Consult present Stage folder siblings.** When `UX.md` or `wireframes/*.drawio` exist, open them for UI-facing work and match the visual contract. RESEARCH.md is optional evidence. Do not edit RESEARCH.md, UX.md, PLAN.md, MONITOR.md, or `.drawio` files.',
     `3. Work only on \`${branch}\`. Never commit to or force-push \`${project.default_branch}\`.`,
     '4. Never rewrite published history. No amending or rebasing commits that are already pushed.',

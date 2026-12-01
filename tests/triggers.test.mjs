@@ -50,27 +50,27 @@ describe('issues events', () => {
   });
 
   test('reopened is ignored', () => {
-    const payload = openedPayload({ body: 'Please design this with `agent:sdd`' });
+    const payload = openedPayload({ body: 'Please design this with `agent:plan`' });
     payload.action = 'reopened';
     assert.equal(classify({ event: 'issues', payload, project: PROJECT }).kind, 'ignore');
   });
 
   test('opened with backticked token and agent assignee enqueues that mode', () => {
-    const payload = openedPayload({ body: 'Please design this with `agent:sdd`' });
+    const payload = openedPayload({ body: 'Please design this with `agent:plan`' });
     assert.deepEqual(classify({ event: 'issues', payload, project: PROJECT }), {
       kind: 'enqueue',
       action: ACTIONS.SDD,
     });
   });
 
-  test('opened with bare agent:sdd without backticks is ignored', () => {
-    const payload = openedPayload({ body: 'Please run agent:sdd on this' });
+  test('opened with bare agent:plan without backticks is ignored', () => {
+    const payload = openedPayload({ body: 'Please run agent:plan on this' });
     assert.equal(classify({ event: 'issues', payload, project: PROJECT }).kind, 'ignore');
   });
 
   test('opened with token but no agent assignee gets mention help', () => {
     const payload = openedPayload({
-      body: 'Need a plan `agent:sdd`',
+      body: 'Need a plan `agent:plan`',
       assignees: [],
     });
     assert.equal(classify({ event: 'issues', payload, project: PROJECT }).action, ACTIONS.MENTION_HELP);
@@ -112,7 +112,7 @@ describe('issues events', () => {
   test('issue labels alone do not wake on open', () => {
     const payload = openedPayload({
       body: 'No token here',
-      labels: [{ name: 'agent:sdd' }, { name: 'agent:triage' }],
+      labels: [{ name: 'agent:plan' }, { name: 'agent:triage' }],
     });
     assert.equal(classify({ event: 'issues', payload, project: PROJECT }).kind, 'ignore');
   });
@@ -138,7 +138,7 @@ describe('issues events', () => {
 describe('issue_comment events', () => {
   test('comment with backticked token and assignee enqueues', () => {
     const payload = commented();
-    payload.comment.body = 'Please revise with `agent:sdd`';
+    payload.comment.body = 'Please revise with `agent:plan`';
     assert.deepEqual(classify({ event: 'issue_comment', payload, project: PROJECT }), {
       kind: 'enqueue',
       action: ACTIONS.SDD,
@@ -193,18 +193,18 @@ describe('issue_comment events', () => {
   test("the agent's own comment never re-triggers it", () => {
     const byLogin = commented();
     byLogin.comment.user = { login: 'Dev-Agent', id: 99120034, type: 'User' };
-    byLogin.comment.body = '`agent:sdd` ping';
+    byLogin.comment.body = '`agent:plan` ping';
     assert.equal(classify({ event: 'issue_comment', payload: byLogin, project: PROJECT }).kind, 'ignore');
 
     const byBot = commented();
     byBot.comment.user = { login: 'some-app[bot]', id: 99120035, type: 'Bot' };
-    byBot.comment.body = '`agent:sdd` ping';
+    byBot.comment.body = '`agent:plan` ping';
     assert.equal(classify({ event: 'issue_comment', payload: byBot, project: PROJECT }).kind, 'ignore');
   });
 
   test('without agent_login configured, assignee gate fails even with token', () => {
     const payload = commented();
-    payload.comment.body = '`agent:sdd` ping';
+    payload.comment.body = '`agent:plan` ping';
     const project = { ...PROJECT, agent_login: null };
     assert.equal(classify({ event: 'issue_comment', payload, project }).action, ACTIONS.MENTION_HELP);
   });
@@ -220,8 +220,8 @@ describe('issue_comment events', () => {
 
 describe('token helpers', () => {
   test('controlLabelTokenInText requires backticks and uses Status order', () => {
-    assert.equal(controlLabelTokenInText('run agent:sdd please', PROJECT), null);
-    assert.equal(controlLabelTokenInText('run `agent:sdd` please', PROJECT), 'agent:sdd');
+    assert.equal(controlLabelTokenInText('run agent:plan please', PROJECT), null);
+    assert.equal(controlLabelTokenInText('run `agent:plan` please', PROJECT), 'agent:plan');
     assert.equal(
       controlLabelTokenInText('`agent:execute` then `agent:triage`', PROJECT),
       'agent:triage'
@@ -259,7 +259,7 @@ describe('non-triggers', () => {
   });
 
   test('an issue opened by a contributor does not enqueue', () => {
-    const payload = openedPayload({ body: '`agent:sdd` do this now' });
+    const payload = openedPayload({ body: '`agent:plan` do this now' });
     payload.issue.author_association = 'CONTRIBUTOR';
     assert.equal(classify({ event: 'issues', payload, project: PROJECT }).kind, 'ignore');
   });

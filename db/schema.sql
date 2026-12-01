@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
     github_issue_id     INTEGER NOT NULL,         -- GitHub internal id
     github_issue_number INTEGER NOT NULL,         -- the #42 humans use
     issue_title         TEXT NOT NULL,
-    action              TEXT NOT NULL,            -- 'agent:sdd', 'agent:execute', 'comment_created', ...
+    action              TEXT NOT NULL,            -- 'agent:plan', 'agent:execute', 'comment_created', ...
     payload             BLOB NOT NULL,            -- raw delivery, jsonb
     context             BLOB NOT NULL,            -- normalized manifest, jsonb
     status              TEXT NOT NULL DEFAULT 'pending'

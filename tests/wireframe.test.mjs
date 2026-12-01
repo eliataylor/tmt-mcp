@@ -142,10 +142,10 @@ describe('wireframe / cross-mode prompts', () => {
 
   test('sdd must read UX/wireframes when present', () => {
     const prompt = buildPrompt({
-      context: { ...issueContext, issue: { ...issueContext.issue, labels: ['agent:sdd'] } },
+      context: { ...issueContext, issue: { ...issueContext.issue, labels: ['agent:plan'] } },
       branch: 'agent/issue-42',
       prNumber: 101,
-      action: 'agent:sdd',
+      action: 'agent:plan',
       taskId: 't-sdd',
       planPath: '.agent/plans/42/PLAN.md',
       planExists: true,

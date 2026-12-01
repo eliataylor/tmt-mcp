@@ -17,7 +17,7 @@ docker compose kill -s HUP webhook-server
       "slug": "main-app",
       "repo": "my-org/primary-app",
       "default_branch": "main",
-      "trigger_label": "agent:sdd",
+      "trigger_label": "agent:plan",
       "mention": "@dev-agent",
       "plan_folder": ".agent/plans",
       "agent_login": "dev-agent",
@@ -31,7 +31,7 @@ docker compose kill -s HUP webhook-server
 | ------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `plan_folder`                                          | `.agent/plans`                                         | Root for per-issue stage files at `{plan_folder}/{n}/PLAN.md` (and RESEARCH, UX, TEST, MONITOR). Must be tracked — gitignored folders make revision commits empty. |
 | `webhook_secret_env`                                   | —                                                      | Required. HMAC is checked against that variable only. There is no shared `GITHUB_WEBHOOK_SECRET`. An unset variable fails closed.                                  |
-| `trigger_label`                                        | `agent:sdd`                                            | System Design / PLAN.md token string (``agent:sdd`` in body/comment).                                                                                              |
+| `trigger_label`                                        | `agent:plan`                                            | System Design / PLAN.md token string (``agent:plan`` in body/comment).                                                                                              |
 | `execute_label`                                        | `agent:execute`                                        | Implement from PLAN.md; write TEST.md Instructions.                                                                                                                |
 | `test_label`                                           | `agent:test`                                           | Re-run tests; write TEST.md Results.                                                                                                                               |
 | `triage_label`                                         | `agent:triage`                                         | Triage mode.                                                                                                                                                       |

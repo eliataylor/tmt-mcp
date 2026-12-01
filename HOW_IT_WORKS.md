@@ -35,7 +35,7 @@ For commands and setup, see [README.md](README.md) and [MODES.md](MODES.md). For
 
 Wake only from **text**: a backticked control token in the issue body (`issues.opened`) or a new comment. The agent must already be an **assignee**. GitHub labels and assign events do not start a run. `issues.reopened` is ignored (post a new comment with a token).
 
-When several backticked tokens appear, prefer the **earliest Status stage**: triage → research → wireframe → sdd → execute → test → stage → monitor.
+When several backticked tokens appear, prefer the **earliest Status stage**: triage → research → wireframe → plan → execute → test → stage → monitor.
 
 | Event                                       | Condition                                              | Result                                     |
 | ------------------------------------------- | ------------------------------------------------------ | ------------------------------------------ |

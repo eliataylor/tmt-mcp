@@ -15,7 +15,7 @@ export const PROJECT = {
   repo: 'my-org/primary-app',
   repo_key: 'my-org/primary-app',
   default_branch: 'main',
-  trigger_label: 'agent:sdd',
+  trigger_label: 'agent:plan',
   execute_label: 'agent:execute',
   triage_label: 'agent:triage',
   research_label: 'agent:research',
