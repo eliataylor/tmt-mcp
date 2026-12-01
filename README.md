@@ -1,12 +1,23 @@
-# Connect your Task Manager to your IDE
+# Connect your Task Manager to your Development Environment
 
-**Collaborative, controlled vibe coding and development.** GitHub Issues can wait your IDE and work with your local agents to ask, plan and execute - always in it's own branch for you to review and merge.  
+Assign an issue to your agent, trigger a command, and it plans or executes on its own branch — you review the PR and Vercel preview before merge.
 
-***HOW:*** Assign the agent to an issue, then include any of the trigger commands below to execute a task. The agent works in its own sandboxed container on a branch and comments back to the issue. 
+**How it works**
+1. Assign the agent (`agent_login`) to an issue
+2. Comment with a trigger command below
+3. Review the branch and pull request
+4. Preview the branch URL in Vercel
 
-- **Controlled.** Only write git collaborators can trigger the agent on issues with a designated github user - default [https://github.com/tmt-agent](github.com/tmt-agent) -  assigned to the issue. All commands are logged to your local sqlite audit table tracking token spends per user / command / issue. All planning is documented as markdown in as new branch for that issue. When you execute, everything runs in a fully containizer sandbox.
-- **Collaborative.** Research, plans, wireframes, and test results are markdown files in your repo, reviewed like any other code. Each one gets a summary card on the issue. Build work lands on its own branch with a draft PR and a preview link.
-- **Works with your stack.** Runs use the Cursor agent. Each issue can get its own Neon database branch. Vercel previews and optional host deploys close the loop.
+**Secure, controlled, collaborative**
+- [x] Only write collaborators can trigger the agent, and only when your configured agent user is assigned — over your private tunnel via MCP
+- [x] All actions are logged to a local SQLite audit table (token spend per user / command / tunnel ip )
+- [x] Planning is documented as markdown on a new branch for that issue
+- [x] Execute runs code and AI fully containerized in a branch sandbox
+
+Review [SECURITY.md](SECURITY.md) for additional safety measures.
+
+
+
 
 ## Install
 
