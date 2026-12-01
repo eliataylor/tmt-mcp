@@ -27,12 +27,22 @@ export const MENTION_HELP_MARKER = '<!-- tmt:mention-help -->';
 
 const CARD_BODY_MAX = 50 * 1024;
 
+/**
+ * Sticky card kinds that show a stage file under a different marker. INSTRUCTIONS is the Instructions
+ * half of TEST.md, written by execute. It has its own card so `agent:test` Results (the TEST card)
+ * cannot overwrite it. The file on disk is still TEST.md.
+ */
+export const CARD_KINDS = {
+  INSTRUCTIONS: 'INSTRUCTIONS',
+};
+
 const KIND_TITLES = {
   RESEARCH: 'Research',
   UX: 'Wireframes',
   PLAN: 'System design',
   TEST: 'Test',
   MONITOR: 'Monitor / ROI',
+  [CARD_KINDS.INSTRUCTIONS]: 'Test instructions',
 };
 
 /** Queue actions whose deliverable is a revision of a stage markdown file (not product code). */
@@ -300,10 +310,13 @@ export function renderArtifactCard({
   warnings = [],
   /** Relative paths of companion wireframe files to link (UX card). */
   wireframePaths = [],
+  /** Marker and title key when the card shows a file under another kind (see CARD_KINDS). */
+  cardKind = null,
 }) {
   if (!sha) return null;
   const permalink = artifactPermalink({ owner, repo, sha, path: artifactPath });
-  const title = KIND_TITLES[kind] || kind;
+  const markerKind = cardKind || kind;
+  const title = KIND_TITLES[markerKind] || kind;
   const headerBits = [
     `### ${title}`,
     revision != null ? `Rev ${revision}` : null,
@@ -319,7 +332,7 @@ export function renderArtifactCard({
     headerBits.push(prUrl ? `[PR #${prNumber}](${prUrl})` : `PR #${prNumber}`);
   }
 
-  const lines = [cardMarker(kind), headerBits.join(' · ')];
+  const lines = [cardMarker(markerKind), headerBits.join(' · ')];
 
   if (!changed && revision == null) {
     lines.push('', '_Unchanged since last run._');
@@ -387,6 +400,15 @@ export function planPermalink(opts) {
 
 export function planBranchLink(opts) {
   return artifactBranchLink({ ...opts, path: opts.planPath });
+}
+
+/** `pass` or `fail` from a TEST.md Results section, or null when the section has no verdict. */
+export function testStatusFromMarkdown(markdown) {
+  if (!markdown) return null;
+  const results = markdown.split('## Results')[1] || '';
+  if (/\bPASS\b|\bpassed\b/i.test(results)) return 'pass';
+  if (/\bFAIL\b|\bfailed\b/i.test(results)) return 'fail';
+  return null;
 }
 
 /** True when a comment body is a tmt sticky card (skip from agent context). */

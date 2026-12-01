@@ -119,6 +119,22 @@ No Vercel API key and no project ids in `config/orchestrator.json`. A host that 
 
 Deployment Protection (Vercel Authentication, Password Protection, Trusted IPs) is a Vercel project setting. The comment still posts the URL.
 
+### Progress signals (reactions and commit statuses)
+
+Routine progress does not add comments. Execute and test runs signal progress without notifying the thread:
+
+| Signal | When | Where |
+| ------ | ---- | ----- |
+| 👀 reaction (`eyes`) | A run is picked up | The command comment, or the issue when the body triggered it |
+| 🚀 reaction (`rocket`) | The run succeeded | Same |
+| 👎 reaction (`-1`) | The run failed | Same. GitHub has no ❌ reaction |
+| Commit status `tmt-agent/execute` | After an execute run | The pushed commit: PR checks and the commit page |
+| Commit status `tmt-agent/test` | After a test run | Same. `failure` when the Results say FAIL |
+
+Execute writes its TEST Instructions to their own card, so test results never overwrite them. Test results are a separate card. Cards are edited in place, and GitHub's "Last edit" history shows what changed.
+
+New comments are for things someone needs to act on: a test run that cannot start, a stage deploy result, and a preview URL for a new commit. A failed execute or test run shows as 👎 and its reason is in the queue, not in a comment.
+
 ### Operations
 
 ```bash
@@ -142,7 +158,7 @@ security add-generic-password -s tmt-agent -a NEON_API_KEY -w
 security add-generic-password -s tmt-agent -a POSTHOG_MCP_API_KEY -w
 ```
 
-Use a fine-grained PAT on the agent's repos: `contents:write`, `pull_requests:write`, `issues:write`, `metadata:read`. Do not use your own personal token as `GITHUB_TOKEN`. It posts as you, and if `agent_login` is set to your login, the agent ignores your comments. Use a machine user or a GitHub App. What each store actually protects, and the choices that widen it: [SECURITY.md](SECURITY.md#configuration-that-changes-the-posture).
+Use a fine-grained PAT on the agent's repos: `contents:write`, `pull_requests:write`, `issues:write`, `metadata:read`, and `statuses:write` (Commit statuses, for execute and test results on the pushed commit). Do not use your own personal token as `GITHUB_TOKEN`. It posts as you, and if `agent_login` is set to your login, the agent ignores your comments. Use a machine user or a GitHub App. What each store actually protects, and the choices that widen it: [SECURITY.md](SECURITY.md#configuration-that-changes-the-posture).
 
 Optional PostHog MCP: a [personal API key](https://posthog.com/docs/api/personal-api-keys) with the **MCP Server** preset, `POSTHOG_MCP_API_KEY` in `.env.orchestrator`, and a `posthog` block per project in `config/orchestrator.json` (`project_id`, optional `organization_id`, `read_only` defaulting to true). Rebuild the runner image after changing `docker/agent-entrypoint.sh`.
 

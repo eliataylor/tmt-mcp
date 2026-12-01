@@ -27,7 +27,10 @@ import {
   ARTIFACT_KINDS,
   artifactBranchLink,
   artifactKindForAction,
+  artifactPermalink,
+  CARD_KINDS,
   cardMarker,
+  testStatusFromMarkdown,
   extractNeedsFromYou,
   extractSummary,
   isArtifactAction,
@@ -255,6 +258,17 @@ async function handleTask(ctx, task) {
   const testPath = triage ? null : resolveTestRelativePath(project, issueNumber);
   const artifactPath = triage ? null : resolveActionArtifactPath(project, issueNumber, task.action);
 
+  // A reaction on the command marks the pickup, without a comment that would notify the thread.
+  const [startOwner, startRepo] = project.repo.split('/');
+  await reactToTrigger(ctx, {
+    task,
+    owner: startOwner,
+    repo: startRepo,
+    issueNumber,
+    label,
+    content: 'eyes',
+  });
+
   const paths = createTaskDir({
     tasksDir: config.paths.tasks,
     slug,
@@ -310,6 +324,7 @@ async function handleTask(ctx, task) {
         await refuseIfLeak(body, needles, { label, issueNumber });
         await gh.commentOnIssue({ owner, repo: repoName, issueNumber, body });
         await queue.fail(task.id, 'test mode requires an existing task branch', { tokenUsage: null });
+        await reactToTrigger(ctx, { task, owner, repo: repoName, issueNumber, label, content: '-1' });
         return;
       }
 
@@ -402,18 +417,8 @@ async function handleTask(ctx, task) {
       prNumber = pr.number;
       store.merge(slug, issueNumber, { pr_number: prNumber, pr_url: pr.html_url });
 
-      if (ensured.created) {
-        const body =
-          `Picked this up locally. Working on \`${clone.branch}\`, tracking in #${prNumber}.\n\n` +
-          `Stage files: [\`.agent/plans/${issueNumber}/\`](${primaryLink.replace(/PLAN\.md$/, '')}). Sticky cards on this issue mirror each file.`;
-        await refuseIfLeak(body, needles, { label, issueNumber });
-        await gh.commentOnIssue({
-          owner,
-          repo: repoName,
-          issueNumber,
-          body,
-        });
-      }
+      // The start of a run is a reaction on the command (see reactToTrigger), not a comment. The PR
+      // body already links the stage folder for a new PR.
 
       if (project.neon) {
         const neon = createNeonClient({ apiKey: config.secrets.NEON_API_KEY, logger });
@@ -636,6 +641,8 @@ async function handleTask(ctx, task) {
           clonePath,
           artifactPath: testPath,
           kind: ARTIFACT_KINDS.TEST,
+          // Instructions get their own card so the later test run's Results cannot overwrite them.
+          cardKind: CARD_KINDS.INSTRUCTIONS,
           branch: clone.branch,
           headBefore: null,
           taskId: task.id,
@@ -651,6 +658,28 @@ async function handleTask(ctx, task) {
         logger.warn(`[Task] ${label} could not publish TEST.md card: ${err.message}`);
       }
     }
+
+    // A run whose commits never reached GitHub did not finish cleanly, whatever the agent exited with.
+    const ok = !publishFailure && succeeded && !pushNote;
+    if (executing || testing) {
+      await reportCommitStatus(ctx, {
+        action: task.action,
+        owner,
+        repo: repoName,
+        clonePath,
+        testPath,
+        ok,
+        label,
+      });
+    }
+    await reactToTrigger(ctx, {
+      task,
+      owner,
+      repo: repoName,
+      issueNumber,
+      label,
+      content: ok ? 'rocket' : '-1',
+    });
 
     if (publishFailure) {
       await queue.fail(task.id, sanitizeText(publishFailure, 2000), {
@@ -686,6 +715,15 @@ async function handleTask(ctx, task) {
     logger.error(`[Task] ${label} error: ${err.message}`);
     await queue.fail(task.id, sanitizeText(`orchestrator error: ${err.message}`, 2000), {
       tokenUsage: result?.tokenUsage ?? null,
+    });
+    const [failedOwner, failedRepo] = project.repo.split('/');
+    await reactToTrigger(ctx, {
+      task,
+      owner: failedOwner,
+      repo: failedRepo,
+      issueNumber,
+      label,
+      content: '-1',
     });
 
     // A Neon branch created during a run that never reached a PR has nothing to clean it up later,
@@ -748,6 +786,7 @@ async function publishArtifactRevision({
   prUrl = null,
   revertOthers = true,
   project = null,
+  cardKind = null,
 }) {
   let fileText = null;
   try {
@@ -801,22 +840,19 @@ async function publishArtifactRevision({
     // Missing file — card may still link a prior sha.
   }
 
-  let testStatus = null;
-  if (kind === ARTIFACT_KINDS.TEST && bodyMarkdown) {
-    if (/\bPASS\b|\bpassed\b/i.test(bodyMarkdown.split('## Results')[1] || '')) {
-      testStatus = 'pass';
-    } else if (/\bFAIL\b|\bfailed\b/i.test(bodyMarkdown.split('## Results')[1] || '')) {
-      testStatus = 'fail';
-    }
-  }
+  // The Instructions card shows the execute scaffold, whose "pass/fail" placeholder would read as a result.
+  const testStatus =
+    kind === ARTIFACT_KINDS.TEST && !cardKind ? testStatusFromMarkdown(bodyMarkdown) : null;
 
   const wireframePaths =
     kind === ARTIFACT_KINDS.UX && project
       ? listWireframePaths({ clonePath, project, issueNumber })
       : [];
 
+  const cardName = cardKind || kind;
   const body = renderArtifactCard({
     kind,
+    cardKind,
     owner,
     repo,
     artifactPath,
@@ -837,12 +873,59 @@ async function publishArtifactRevision({
     owner,
     repo,
     issueNumber,
-    marker: cardMarker(kind),
+    marker: cardMarker(cardName),
     body,
   });
   logger.log(
-    `[Task] ${label} ${revision.changed ? `linked ${kind} revision ${revision.revision}` : `${kind} unchanged; card upserted`}`
+    `[Task] ${label} ${revision.changed ? `linked ${kind} revision ${revision.revision}` : `${cardName} unchanged; card upserted`}`
   );
+}
+
+/**
+ * Reactions mark progress without a comment: 👀 when a run starts, 🚀 when it finishes, and 👎 when it
+ * fails. GitHub has no ❌ reaction, so 👎 is the closest. Reactions do not notify the thread.
+ * A failed reaction is logged, never thrown: the run's outcome is already recorded in the queue.
+ */
+async function reactToTrigger(ctx, { task, owner, repo, issueNumber, label, content }) {
+  const commentId = task.context?.trigger?.comment_id ?? null;
+  try {
+    const gh = createGithubClient({ token: ctx.config.secrets.GITHUB_TOKEN, logger });
+    await gh.addReaction({ owner, repo, issueNumber, commentId, content });
+  } catch (err) {
+    logger.warn(`[Task] ${label} could not add reaction: ${err.message}`);
+  }
+}
+
+/**
+ * Commit status on the pushed SHA for execute and test runs. It lands on the PR and the commit, so
+ * a reviewer sees the result without a new issue comment.
+ */
+async function reportCommitStatus(ctx, { action, owner, repo, clonePath, testPath, ok, label }) {
+  const contextName = isExecuteAction(action) ? 'execute' : 'test';
+  try {
+    const sha = (await readHeadSha(clonePath)).toLowerCase();
+    const testStatus = isTestAction(action) && ok
+      ? testStatusFromMarkdown(readFileSync(join(clonePath, testPath), 'utf8'))
+      : null;
+    const state = ok && testStatus !== 'fail' ? 'success' : 'failure';
+    const description = !ok
+      ? 'Run did not finish cleanly; see the issue or queue'
+      : isExecuteAction(action)
+        ? 'Execute finished and pushed'
+        : `Test results: ${testStatus || 'no verdict'}`;
+    const gh = createGithubClient({ token: ctx.config.secrets.GITHUB_TOKEN, logger });
+    await gh.createCommitStatus({
+      owner,
+      repo,
+      sha,
+      state,
+      context: `tmt-agent/${contextName}`,
+      description,
+      targetUrl: artifactPermalink({ owner, repo, sha, path: testPath }),
+    });
+  } catch (err) {
+    logger.warn(`[Task] ${label} could not post the ${contextName} commit status: ${err.message}`);
+  }
 }
 
 /**

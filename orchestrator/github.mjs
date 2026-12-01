@@ -137,6 +137,33 @@ export function createGithubClient({ token, fetchImpl = fetch, logger = console 
       return this.commentOnIssue({ owner, repo, issueNumber, body });
     },
 
+    /**
+     * Emoji reaction on the command comment (or the issue, when the trigger was the issue body).
+     * Reactions do not notify the thread and do not add a comment.
+     * GitHub returns 200 when the reaction already exists, so repeat calls are harmless.
+     */
+    async addReaction({ owner, repo, issueNumber, commentId = null, content }) {
+      const path = commentId
+        ? `/repos/${owner}/${repo}/issues/comments/${commentId}/reactions`
+        : `/repos/${owner}/${repo}/issues/${issueNumber}/reactions`;
+      const res = await api('POST', path, { content });
+      return must(res, 'Adding reaction');
+    },
+
+    /**
+     * Commit status on the pushed SHA (shows on the PR and the commit, not in the issue thread).
+     * Fine-grained tokens need "Commit statuses: read and write".
+     */
+    async createCommitStatus({ owner, repo, sha, state, context, description, targetUrl = null }) {
+      const res = await api('POST', `/repos/${owner}/${repo}/statuses/${sha}`, {
+        state,
+        context,
+        description: String(description || '').slice(0, 140),
+        ...(targetUrl ? { target_url: targetUrl } : {}),
+      });
+      return must(res, 'Creating commit status');
+    },
+
     async getRepo({ owner, repo }) {
       return must(await api('GET', `/repos/${owner}/${repo}`), 'Reading repository');
     },

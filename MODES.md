@@ -10,7 +10,7 @@ Each trigger command runs one mode. The commands are listed in the [README](READ
 | **Research**      | `agent:research`   | `.agent/plans/{n}/RESEARCH.md`                     | 1 file commit + sticky card                                |
 | **Wireframes**    | `agent:wireframe`  | `.agent/plans/{n}/UX.md` + `wireframes/*.drawio`   | UX.md + draw.io files + sticky card                        |
 | **System design** | `agent:plan`        | `.agent/plans/{n}/PLAN.md` (execute SoT)           | 1 file commit + sticky card                                |
-| **Execute**       | `agent:execute`    | Product code + TEST.md Instructions                | Agent commits product; orchestrator publishes TEST card    |
+| **Execute**       | `agent:execute`    | Product code + TEST.md Instructions                | Agent commits product; orchestrator publishes Instructions card |
 | **Test**          | `agent:test`       | TEST.md Results                                    | 1 file commit + sticky card                                |
 | **Stage**         | `agent:stage`      | Land task branch on `default_branch` + host deploy | Orchestrator only (no Cursor runner); optional per project |
 | **Monitor**       | `agent:monitor`    | `.agent/plans/{n}/MONITOR.md`                      | 1 file commit + sticky card                                |
