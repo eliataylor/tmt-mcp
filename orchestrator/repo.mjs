@@ -478,6 +478,68 @@ export async function pushBranch({ clonePath, branch, githubToken = null }) {
 }
 
 /**
+ * Push commits the agent made but that never reached origin.
+ *
+ * The execute prompt tells the agent to push, but a push from inside the container can fail or be
+ * skipped, and the clone is deleted when the task ends, so those commits would be lost and no
+ * deployment would ever be built from them. The orchestrator's own TEST.md publish only pushes
+ * when it adds a commit; when the agent already committed TEST.md it returns early. Call this
+ * after `restoreGitMetadata`, never before: host git must not run with config the container wrote.
+ *
+ * Never forces. A branch that moved on origin is reported, not overwritten.
+ *
+ * @returns {Promise<{ pushed: boolean, head: string, reason: string|null }>}
+ *   `reason` is set only when commits exist locally that origin does not have and could not be pushed.
+ */
+export async function ensureBranchPushed({ clonePath, branch, githubToken = null, logger = console }) {
+  const g = git(clonePath, { githubToken });
+  const head = (await g.capture(['rev-parse', 'HEAD'])).toLowerCase();
+  const current = await g.capture(['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (current !== branch) {
+    return { pushed: false, head, reason: `HEAD is on "${current}", not "${branch}"` };
+  }
+
+  let remote = null;
+  try {
+    const line = await g.capture(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]);
+    const sha = (line.split(/\s+/)[0] || '').trim().toLowerCase();
+    if (/^[0-9a-f]{40}$/.test(sha)) remote = sha;
+  } catch {
+    // Fall through: the push below reports the real error if origin is unreachable.
+  }
+  if (remote === head) return { pushed: false, head, reason: null };
+
+  const result = await g.run(['push', '--set-upstream', 'origin', branch], { allowFailure: true });
+  if (result.code !== 0) {
+    const detail = [result.stderr, result.stdout]
+      .filter(Boolean)
+      .join(' ')
+      .trim()
+      .split('\n')
+      .slice(-3)
+      .join('; ');
+    return { pushed: false, head, reason: `git push failed: ${detail || `exit ${result.code}`}` };
+  }
+  logger.log(`[Repo] pushed ${branch} to ${head.slice(0, 7)} (agent commits were not on origin)`);
+  return { pushed: true, head, reason: null };
+}
+
+/**
+ * Paths that differ between the base branch and `head` (three-dot: changes on the branch only).
+ * Null when the diff cannot be computed, so callers do not mistake "unknown" for "nothing".
+ */
+export async function changedPathsFromBase({ clonePath, baseRef, head = 'HEAD' }) {
+  const result = await git(clonePath).run(['diff', '--name-only', `${baseRef}...${head}`], {
+    allowFailure: true,
+  });
+  if (result.code !== 0) return null;
+  return result.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
  * The commit the remote actually has for this branch — what any deployment was built from.
  *
  * Do not trust `refs/remotes/origin/<branch>` alone: the agent pushes from inside the container,

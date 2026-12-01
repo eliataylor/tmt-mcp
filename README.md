@@ -14,30 +14,24 @@ You need Docker and Node.js.
 
 1. **Configure.**
    ```bash
-       cp .env.example .env                                    # fill in the secrets
-       openssl rand -hex 32                                    # one per repo webhook secret, plus AGENT_POLL_SECRET
-       cp config/projects.example.json config/projects.json    # your repo, agent login, and webhook secret name
+        cp .env.example .env                                    # fill in the secrets
+        openssl rand -hex 32                                    # one per repo webhook secret, plus AGENT_POLL_SECRET
+        cp config/projects.example.json config/projects.json    # your repo, agent login, and webhook secret name
    ```
 2. **Start the webhook server.**
    ```bash
-       docker compose -f docker-compose.dev.yml up -d --build
-       docker compose -f docker-compose.dev.yml logs -f webhook-server
-   ```
-   ```
-   The log prints the public webhook URL once the tunnel is up.
+        docker compose -f docker-compose.dev.yml up -d --build
+        docker compose -f docker-compose.dev.yml logs -f webhook-server
    ```
 3. **Add the webhook to each repo.** Go to **Settings → Webhooks**, set the content type to `application/json`, paste the URL and the matching secret, and select the **Issues** and **Issue comments** events.
 4. **Start the host orchestrator.** It runs the agent on your machine, so it needs the Docker CLI and your credentials.
    ```bash
-       npm install
-       cp config/orchestrator.example.json config/orchestrator.json
-       # create .env.orchestrator with the "Host orchestrator" variables from .env.example (see the table below)
-       set -a; source .env.orchestrator; set +a
-       npm run runner:build
-       npm run orchestrator
-   ```
-   ```
-   Set these in `.env.orchestrator`. Uncomment each line you fill in. Keep them out of `.env`, which is the queue container's file.
+        npm install
+        cp config/orchestrator.example.json config/orchestrator.json
+        # create .env.orchestrator with the "Host orchestrator" variables from .env.example (see the table below)
+        set -a; source .env.orchestrator; set +a
+        npm run runner:build
+        npm run orchestrator
    ```
 
 | Variable | Required | Notes |

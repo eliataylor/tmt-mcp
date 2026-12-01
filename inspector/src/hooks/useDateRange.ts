@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { DateRangeFilter } from '../types';
 import {
   defaultDateRange,
+  hasExplicitRange,
   isAllTime,
   readDateRangeFromSearch,
   writeDateRangeToSearch,
@@ -22,7 +23,7 @@ export function useDateRange(): {
   const [params, setParams] = useSearchParams();
 
   useEffect(() => {
-    if (!params.has('from') && !params.has('to')) {
+    if (!hasExplicitRange(params)) {
       const def = defaultDateRange();
       setParams(writeDateRangeToSearch(params, def), { replace: true });
     }

@@ -33,6 +33,8 @@ import {
 import {
   awaitPreviews,
   branchPreviewUrl,
+  hasProductChanges,
+  renderPreviewNote,
   isSettled,
   renderPreviewComment,
   safeHttpUrl,
@@ -698,12 +700,60 @@ describe('preview deployment reporting', () => {
     assert.match(body, /\[build log\]\(https:\/\/vercel\.com\/logs\/1\)/);
   });
 
-  test('nothing found means no comment at all', () => {
+  test('nothing found means no preview comment (the caller posts a note instead)', () => {
     assert.equal(renderPreviewComment({ previews: [], branch: 'agent/issue-42' }), null);
     assert.equal(
       renderPreviewComment({ previews: [{ environment: 'Preview', state: null, url: null }], branch: 'b' }),
       null
     );
+  });
+
+  test('only paths outside .agent/ count as product changes', () => {
+    assert.equal(hasProductChanges([]), false);
+    assert.equal(hasProductChanges(null), false);
+    assert.equal(
+      hasProductChanges(['.agent/plans/42/PLAN.md', '.agent/plans/42/TEST.md']),
+      false
+    );
+    assert.equal(
+      hasProductChanges(['.agent/plans/42/TEST.md', 'apps/employer/src/Editor.tsx']),
+      true
+    );
+    assert.equal(hasProductChanges(['docs/plans/7/PLAN.md'], ['docs/plans/']), false);
+  });
+
+  test('a note explains each reason there is no preview URL', () => {
+    const unpushed = renderPreviewNote({
+      reason: 'unpushed',
+      branch: 'agent/issue-42',
+      sha: '1111111aaaa',
+      headSha: '2222222bbbb',
+      detail: 'git push failed: rejected `non-fast-forward`',
+    });
+    assert.match(unpushed, /not on GitHub/);
+    assert.match(unpushed, /1111111/);
+    assert.match(unpushed, /2222222/);
+    assert.doesNotMatch(unpushed, /`non-fast-forward`/);
+
+    const docsOnly = renderPreviewNote({
+      reason: 'no-product-changes',
+      branch: 'agent/issue-42',
+      baseBranch: 'master',
+    });
+    assert.match(docsOnly, /only differs from `master` under `\.agent\/`/);
+
+    const none = renderPreviewNote({
+      reason: 'no-deployment',
+      branch: 'agent/issue-42',
+      sha: 'abcdef1234',
+      prUrl: 'https://github.com/o/r/pull/9',
+      waitedMs: 45000,
+    });
+    assert.match(none, /no Vercel deployment was reported/);
+    assert.match(none, /within 45s/);
+    assert.match(none, /pull\/9/);
+
+    assert.equal(renderPreviewNote({ reason: 'whatever' }), null);
   });
 });
 

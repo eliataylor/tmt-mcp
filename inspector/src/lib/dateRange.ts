@@ -32,7 +32,16 @@ export function defaultDateRange(): DateRangeFilter {
   return { from: toSqliteDatetime(from), to: toSqliteDatetime(to) };
 }
 
+/** URL marker for an explicit "All time" selection (distinct from "no params yet"). */
+const ALL_TIME_PARAM = 'range';
+const ALL_TIME_VALUE = 'all';
+
+export function hasExplicitRange(params: URLSearchParams): boolean {
+  return params.has('from') || params.has('to') || params.get(ALL_TIME_PARAM) === ALL_TIME_VALUE;
+}
+
 export function readDateRangeFromSearch(params: URLSearchParams): DateRangeFilter {
+  if (params.get(ALL_TIME_PARAM) === ALL_TIME_VALUE) return { from: null, to: null };
   const fromRaw = params.get('from');
   const toRaw = params.get('to');
   if (!fromRaw && !toRaw) return defaultDateRange();
@@ -52,6 +61,13 @@ export function writeDateRangeToSearch(
   range: DateRangeFilter
 ): URLSearchParams {
   const next = new URLSearchParams(params);
+  if (isAllTime(range)) {
+    next.delete('from');
+    next.delete('to');
+    next.set(ALL_TIME_PARAM, ALL_TIME_VALUE);
+    return next;
+  }
+  next.delete(ALL_TIME_PARAM);
   if (range.from) next.set('from', range.from);
   else next.delete('from');
   if (range.to) next.set('to', range.to);

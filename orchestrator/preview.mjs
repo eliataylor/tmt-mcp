@@ -171,6 +171,54 @@ export function branchPreviewUrl(deploymentUrl, branch) {
   return url.toString();
 }
 
+/** Paths under these prefixes are plan/test artifacts, not an implementation anyone can preview. */
+export const ARTIFACT_PATH_PREFIXES = ['.agent/'];
+
+/** True when at least one changed path is outside the artifact folders. */
+export function hasProductChanges(paths, ignorePrefixes = ARTIFACT_PATH_PREFIXES) {
+  return (paths || []).some(
+    (p) => p && !ignorePrefixes.some((prefix) => String(p).startsWith(prefix))
+  );
+}
+
+const short = (sha) => String(sha || '').slice(0, 7);
+
+/**
+ * Why an execute run has no preview URL to share. Execute always says something, so a missing URL is
+ * never mistaken for a missed run.
+ *
+ * - `unpushed`: the agent's commits are not on origin, so no deployment can exist for them.
+ * - `no-product-changes`: the branch only differs from base under artifact folders.
+ * - `no-deployment`: pushed, but the hosting integration reported nothing for that commit.
+ */
+export function renderPreviewNote({ reason, branch, sha, headSha, baseBranch, prUrl, waitedMs, detail }) {
+  if (reason === 'unpushed') {
+    const lines = [
+      `Execute finished, but the agent's commits are not on GitHub, so there is nothing to preview.`,
+      '',
+      `\`${branch}\` on GitHub is at \`${short(sha)}\`; the agent's work is at \`${short(headSha)}\`.`,
+    ];
+    if (detail) lines.push('', `\`${sanitizeText(String(detail), 300).replace(/`/g, "'")}\``);
+    return lines.join('\n');
+  }
+  if (reason === 'no-product-changes') {
+    return [
+      `Execute finished, but \`${branch}\` only differs from \`${baseBranch}\` under \`.agent/\` (plan and test files).`,
+      '',
+      'No product code changed, so there is no preview of an implementation to share.',
+    ].join('\n');
+  }
+  if (reason === 'no-deployment') {
+    const secs = Math.round((waitedMs || 0) / 1000);
+    return [
+      `Pushed \`${branch}\` at \`${short(sha)}\`, but no Vercel deployment was reported for that commit${secs ? ` within ${secs}s` : ''}.`,
+      '',
+      `The project's ignored-build-step may have skipped the change, or the build is still being queued.${prUrl ? ` Check the Vercel comment and checks on ${prUrl}.` : ''}`,
+    ].join('\n');
+  }
+  return null;
+}
+
 /** Returns null when there is nothing worth saying, so the caller can skip the comment entirely. */
 export function renderPreviewComment({ previews, branch, sha }) {
   const found = (previews || []).filter((preview) => preview.state || preview.url);

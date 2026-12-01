@@ -47,7 +47,13 @@ import {
   resolveWireframesDir,
 } from './artifacts.mjs';
 import { resolvePosthogRunnerEnv } from './posthog.mjs';
-import { awaitPreviews, renderPreviewComment } from './preview.mjs';
+import {
+  ARTIFACT_PATH_PREFIXES,
+  awaitPreviews,
+  hasProductChanges,
+  renderPreviewComment,
+  renderPreviewNote,
+} from './preview.mjs';
 import {
   projectHasStageDeploy,
   renderStageComment,
@@ -64,8 +70,10 @@ import {
 import {
   assertArtifactPathTracked,
   artifactFileExists,
+  changedPathsFromBase,
   commitArtifactRevision,
   createStartCommit,
+  ensureBranchPushed,
   ensureWorkdir,
   prepareClone,
   readHeadSha,
@@ -571,6 +579,27 @@ async function handleTask(ctx, task) {
       last_exit_code: result.valid ? result.exitCode : exitCode,
     });
 
+    // Execute is told to push, but a container push can fail and the clone is deleted afterwards.
+    // Push whatever the agent committed so the work, the PR, and any Vercel build all see it.
+    let pushNote = null;
+    if (succeeded && executing) {
+      try {
+        const pushed = await ensureBranchPushed({
+          clonePath,
+          branch: clone.branch,
+          githubToken: config.secrets.GITHUB_TOKEN,
+          logger,
+        });
+        if (pushed.reason) {
+          pushNote = pushed.reason;
+          logger.warn(`[Task] ${label} agent commits are not on origin: ${pushed.reason}`);
+        }
+      } catch (err) {
+        pushNote = err.message;
+        logger.warn(`[Task] ${label} could not push the agent's commits: ${err.message}`);
+      }
+    }
+
     let publishFailure = null;
     if (succeeded && (stageArtifact || testing)) {
       try {
@@ -635,10 +664,14 @@ async function handleTask(ctx, task) {
         repo: repoName,
         issueNumber,
         branch: clone.branch,
+        defaultBranch: clone.defaultBranch,
         clonePath,
         action: task.action,
         label,
         needles,
+        prUrl: pr?.html_url || null,
+        pushNote,
+        artifactPrefixes: [...ARTIFACT_PATH_PREFIXES, `${project.plan_folder || '.agent/plans'}/`],
       });
       await queue.complete(task.id, { tokenUsage: result?.tokenUsage ?? null });
       logger.log(`[Task] ${label} completed`);
@@ -816,24 +849,70 @@ async function publishArtifactRevision({
  * Comment the preview URL for whatever the agent just pushed.
  *
  * Execute tasks only: a plan task pushes nothing but the plan file, so its deployment is a preview of
- * the base branch and tells nobody anything. Silent when the repo has no hosting integration
- * reporting deployments to GitHub.
+ * the base branch and tells nobody anything.
+ *
+ * Execute always leaves a comment about the preview so a missing URL is never silent. It posts the
+ * URL when a deployment exists, and otherwise says why not: the agent's commits never reached
+ * GitHub, the branch changed nothing outside the artifact folders, or the hosting integration
+ * reported no deployment for the pushed commit.
  */
-async function commentPreviewUrl(ctx, { gh, owner, repo, issueNumber, branch, clonePath, action, label, needles }) {
+async function commentPreviewUrl(
+  ctx,
+  {
+    gh,
+    owner,
+    repo,
+    issueNumber,
+    branch,
+    defaultBranch,
+    clonePath,
+    action,
+    label,
+    needles,
+    prUrl = null,
+    pushNote = null,
+    artifactPrefixes = ARTIFACT_PATH_PREFIXES,
+  }
+) {
   const { preview } = ctx.config;
   if (!preview.enabled || action !== ACTIONS.EXECUTE) return;
 
+  const post = async (body) => {
+    await refuseIfLeak(body, needles, { label, issueNumber });
+    await gh.commentOnIssue({ owner, repo, issueNumber, body });
+  };
+
   try {
-    const sha = await readPushedSha({
-      clonePath,
-      branch,
-      githubToken: ctx.config.secrets.GITHUB_TOKEN,
-    });
+    const githubToken = ctx.config.secrets.GITHUB_TOKEN;
+    const sha = await readPushedSha({ clonePath, branch, githubToken });
     if (!sha) {
       logger.warn(`[Task] ${label} could not read the pushed commit; skipping the preview comment`);
       return;
     }
 
+    // The remote tip must be the agent's work, or a deployment would preview something older.
+    const head = (await readHeadSha(clonePath)).toLowerCase();
+    // pushNote alone is not enough: the TEST.md publish pushes the whole branch and may have fixed it.
+    if (sha.toLowerCase() !== head) {
+      const body = renderPreviewNote({ reason: 'unpushed', branch, sha, headSha: head, detail: pushNote });
+      await post(body);
+      logger.warn(`[Task] ${label} preview skipped: agent commits are not on origin`);
+      return;
+    }
+
+    // A branch that only differs from base under .agent/ deploys the base branch's code.
+    const changed = await changedPathsFromBase({
+      clonePath,
+      baseRef: `origin/${defaultBranch}`,
+      head: sha,
+    });
+    if (changed && !hasProductChanges(changed, artifactPrefixes)) {
+      await post(renderPreviewNote({ reason: 'no-product-changes', branch, baseBranch: defaultBranch }));
+      logger.log(`[Task] ${label} preview skipped: no product changes on ${branch}`);
+      return;
+    }
+
+    const startedAt = Date.now();
     const previews = await awaitPreviews({
       gh,
       owner,
@@ -846,12 +925,20 @@ async function commentPreviewUrl(ctx, { gh, owner, repo, issueNumber, branch, cl
 
     const body = renderPreviewComment({ previews, branch, sha });
     if (!body) {
+      await post(
+        renderPreviewNote({
+          reason: 'no-deployment',
+          branch,
+          sha,
+          prUrl,
+          waitedMs: Date.now() - startedAt,
+        })
+      );
       logger.log(`[Task] ${label} no deployment reported for ${sha.slice(0, 7)}`);
       return;
     }
 
-    await refuseIfLeak(body, needles, { label, issueNumber });
-    await gh.commentOnIssue({ owner, repo, issueNumber, body });
+    await post(body);
     logger.log(`[Task] ${label} commented ${previews.length} preview URL(s)`);
   } catch (err) {
     // The work is already pushed and the task already succeeded. A hosting integration being slow,

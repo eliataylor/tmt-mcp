@@ -109,7 +109,10 @@ No Vercel API key and no project ids in `config/orchestrator.json`. A host that 
 | `PREVIEW_GRACE_MS`       | How long to wait for a deployment record. A repo with no hosting is dropped here.                                                  |
 | `PREVIEW_TIMEOUT_MS`     | How long to wait for a final state. A build still running is commented with its state; the branch URL will serve it when it lands. |
 | Failure                  | Commented, with a link to the log.                                                                                                 |
-| Nothing found            | No comment.                                                                                                                        |
+| Agent commits            | After an execute run the orchestrator pushes any commits the agent made but did not push (never forced), so a build can see them. |
+| Nothing deployable       | If the branch only differs from the base under `.agent/`, the comment says so instead of linking a preview of the base branch.    |
+| Not pushed               | If the agent's commits could not be pushed, the comment says the GitHub tip and the agent's tip differ.                           |
+| Nothing found            | If the commit has no deployment after the grace window, the comment says so and points at the PR's Vercel comment and checks.     |
 | `PREVIEW_COMMENTS=false` | Turns the feature off.                                                                                                             |
 | Where                    | The issue. Vercel's bot already comments on the PR, and the issue is where the agent's other updates are.                          |
 | Plan tasks               | No preview comment. They push only the plan file, so the deployment would preview the base branch.                                 |

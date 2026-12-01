@@ -7,8 +7,10 @@ import { dirname, join } from 'node:path';
 
 import { normalizePlanFolder } from '../src/projects.mjs';
 import {
+  changedPathsFromBase,
   commitPlanRevision,
   createStartCommit,
+  ensureBranchPushed,
   parsePorcelainPaths,
   readHeadSha,
   readPushedSha,
@@ -156,6 +158,77 @@ describe('readPushedSha', () => {
     assert.equal(sh(clone, 'rev-parse', 'refs/remotes/origin/agent/issue-42'), stale);
 
     assert.equal(await readPushedSha({ clonePath: clone, branch: 'agent/issue-42' }), tip);
+  });
+});
+
+describe('ensureBranchPushed', () => {
+  test('pushes commits the agent made but never pushed', async () => {
+    const { clone, remote } = await started();
+    const before = sh(remote, 'rev-parse', 'agent/issue-42');
+
+    writeFileSync(join(clone, 'app.js'), 'console.log("agent work");\n');
+    sh(clone, 'add', 'app.js');
+    sh(clone, 'commit', '-q', '-m', 'agent product commit');
+    const head = sh(clone, 'rev-parse', 'HEAD');
+    assert.equal(sh(remote, 'rev-parse', 'agent/issue-42'), before);
+
+    const result = await ensureBranchPushed({ clonePath: clone, branch: 'agent/issue-42', logger: quiet });
+    assert.equal(result.pushed, true);
+    assert.equal(result.reason, null);
+    assert.equal(sh(remote, 'rev-parse', 'agent/issue-42'), head);
+  });
+
+  test('does nothing when origin already has the tip', async () => {
+    const { clone } = await started();
+    const result = await ensureBranchPushed({ clonePath: clone, branch: 'agent/issue-42', logger: quiet });
+    assert.equal(result.pushed, false);
+    assert.equal(result.reason, null);
+  });
+
+  test('never forces: a moved branch is reported, not overwritten', async () => {
+    const { clone, remote } = await started();
+
+    // Someone else lands a commit on the remote branch.
+    const other = mkdtempSync(join(tmpdir(), 'plan-test-other-'));
+    execFileSync('git', ['clone', '-q', '-b', 'agent/issue-42', remote, other]);
+    sh(other, 'config', 'user.name', 'other');
+    sh(other, 'config', 'user.email', 'other@example.com');
+    sh(other, 'config', 'commit.gpgsign', 'false');
+    writeFileSync(join(other, 'other.txt'), 'x\n');
+    sh(other, 'add', 'other.txt');
+    sh(other, 'commit', '-q', '-m', 'other work');
+    sh(other, 'push', '-q', 'origin', 'agent/issue-42');
+    const remoteTip = sh(remote, 'rev-parse', 'agent/issue-42');
+
+    writeFileSync(join(clone, 'app.js'), 'console.log("diverged");\n');
+    sh(clone, 'add', 'app.js');
+    sh(clone, 'commit', '-q', '-m', 'agent product commit');
+
+    const result = await ensureBranchPushed({ clonePath: clone, branch: 'agent/issue-42', logger: quiet });
+    assert.equal(result.pushed, false);
+    assert.match(result.reason, /git push failed/);
+    assert.equal(sh(remote, 'rev-parse', 'agent/issue-42'), remoteTip);
+  });
+
+  test('skips when HEAD is not on the task branch', async () => {
+    const { clone } = await started();
+    sh(clone, 'switch', '-q', '-c', 'scratch');
+    const result = await ensureBranchPushed({ clonePath: clone, branch: 'agent/issue-42', logger: quiet });
+    assert.equal(result.pushed, false);
+    assert.match(result.reason, /not "agent\/issue-42"/);
+  });
+});
+
+describe('changedPathsFromBase', () => {
+  test('lists only what the branch changed, and null when the base is unknown', async () => {
+    const { clone } = await started();
+    writeFileSync(join(clone, 'app.js'), 'console.log("changed");\n');
+    sh(clone, 'add', 'app.js');
+    sh(clone, 'commit', '-q', '-m', 'agent product commit');
+
+    const paths = await changedPathsFromBase({ clonePath: clone, baseRef: 'main' });
+    assert.deepEqual(paths.sort(), ['.agent/plans/42/PLAN.md', 'app.js']);
+    assert.equal(await changedPathsFromBase({ clonePath: clone, baseRef: 'no-such-ref' }), null);
   });
 });
 
