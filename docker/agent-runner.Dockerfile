@@ -14,7 +14,7 @@ FROM node:22-bookworm-slim
 ARG GITHUB_MCP_VERSION=1.12.2
 # cursor-agent resolves its own download, so the pin is a post-install version assertion: an
 # upstream bump fails the build here instead of silently changing the agent under you.
-ARG CURSOR_AGENT_VERSION=2026.10.01
+ARG CURSOR_AGENT_VERSION=2026.12.01
 # Deliberately no default: BuildKit fills this in from the target platform, and a default here
 # would shadow it and silently install an x86_64 binary into an arm64 image.
 ARG TARGETARCH
