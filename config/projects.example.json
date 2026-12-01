@@ -11,6 +11,7 @@
       "wireframe_label": "agent:wireframe",
       "monitor_label": "agent:monitor",
       "test_label": "agent:test",
+      "stage_label": "agent:stage",
       "mention": "@dev-agent",
       "plan_folder": ".agent/plans",
       "agent_login": "dev-agent",

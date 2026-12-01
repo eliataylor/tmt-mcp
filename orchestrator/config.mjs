@@ -5,6 +5,16 @@ import { resolve } from 'node:path';
 
 import { loadRegistry } from '../src/projects.mjs';
 
+/** Expand a leading `~/` so orchestrator.json can use home-relative local_path values. */
+export function expandHomePath(path) {
+  if (typeof path !== 'string' || !path) return path;
+  if (path === '~') return homedir();
+  if (path.startsWith('~/') || path.startsWith('~\\')) {
+    return resolve(homedir(), path.slice(2));
+  }
+  return path;
+}
+
 /**
  * Host-side orchestrator configuration.
  *
@@ -118,13 +128,22 @@ function mergeProject(registryEntry, orchestratorEntry = {}, defaults = {}) {
     ...(orchestratorEntry.test_commands || {}),
   };
 
+  const stageUrls = Array.isArray(orchestratorEntry.stage_urls)
+    ? orchestratorEntry.stage_urls.filter((u) => typeof u === 'string' && u.trim())
+    : [];
+  const stageDeploy = Array.isArray(orchestratorEntry.stage_deploy)
+    ? orchestratorEntry.stage_deploy
+    : [];
+
   return {
     ...registryEntry,
-    local_path: orchestratorEntry.local_path || null,
+    local_path: expandHomePath(orchestratorEntry.local_path || null),
     neon: orchestratorEntry.neon || null,
     posthog: orchestratorEntry.posthog || null,
     env_template: { ...(defaults.env_template || {}), ...(orchestratorEntry.env_template || {}) },
     test_commands: testCommands,
+    stage_urls: stageUrls,
+    stage_deploy: stageDeploy,
     agent: {
       model: agent.model || null,
       setup_cmd: agent.setup_cmd || null,

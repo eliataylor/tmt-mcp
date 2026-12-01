@@ -64,9 +64,14 @@ export function isTestAction(action) {
   return action === ACTIONS.TEST;
 }
 
-/** Modes that need a task branch + draft PR (everything except triage / mention help). */
+/** Host-only merge + deploy; no Cursor runner and no new task branch. */
+export function isStageAction(action) {
+  return action === ACTIONS.STAGE;
+}
+
+/** Modes that need a task branch + draft PR (everything except triage / mention help / stage). */
 export function needsTaskBranch(action) {
-  return !isTriageAction(action) && !isMentionHelpAction(action);
+  return !isTriageAction(action) && !isMentionHelpAction(action) && !isStageAction(action);
 }
 
 /**

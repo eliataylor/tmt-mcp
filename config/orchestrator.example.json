@@ -42,7 +42,23 @@
       "posthog": {
         "project_id": "your-posthog-project-id",
         "read_only": true
-      }
+      },
+
+      "//stage": "Optional. With projects.json stage_label, `agent:stage` merges into default_branch then runs these host commands from local_path. Never put --prod in argv.",
+      "stage_urls": [
+        "https://api.stage.example.com",
+        "https://webapp.stage.example.com"
+      ],
+      "stage_deploy": [
+        {
+          "cwd": "stack/django",
+          "argv": ["bash", "deploy/cloud-run.sh", ".env", ".env.private"]
+        },
+        {
+          "cwd": "stack/reactjs",
+          "argv": ["bash", "deploy/upload-app.sh", ".env"]
+        }
+      ]
     },
 
     "side-project": {

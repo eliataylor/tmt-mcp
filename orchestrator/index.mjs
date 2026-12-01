@@ -33,6 +33,7 @@ import {
   isArtifactAction,
   isExecuteAction,
   isMentionHelpAction,
+  isStageAction,
   isTestAction,
   isTriageAction,
   listWireframeAllowedPaths,
@@ -47,6 +48,11 @@ import {
 } from './artifacts.mjs';
 import { resolvePosthogRunnerEnv } from './posthog.mjs';
 import { awaitPreviews, renderPreviewComment } from './preview.mjs';
+import {
+  projectHasStageDeploy,
+  renderStageComment,
+  runStagePipeline,
+} from './stage.mjs';
 import {
   buildRunArgs,
   containerNameFor,
@@ -223,6 +229,12 @@ async function handleTask(ctx, task) {
     return;
   }
 
+  // Host-only: merge task branch into default_branch, sync local_path, run stage_deploy.
+  if (isStageAction(task.action)) {
+    await handleStageTask(ctx, task, project, label);
+    return;
+  }
+
   // Triage only reads the tree and writes labels and one comment, so it skips everything that
   // exists to support code: no task branch, no start commit, no PR, no database branch, no
   // .env.local. An issue that later gets a stage file or execute still gets all of that then.
@@ -373,8 +385,10 @@ async function handleTask(ctx, task) {
           `Automated work for #${issueNumber}.\n\n` +
           `Stage artifacts live under [\`.agent/plans/${issueNumber}/\`](${primaryLink.replace(/PLAN\.md$/, '')}). ` +
           `PLAN.md is the System Design source of truth for execute.\n\n` +
-          `Branch \`${clone.branch}\`, driven by the local agent orchestrator.\n` +
-          'Closing this PR also releases the ephemeral database branch.',
+          `Branch \`${clone.branch}\`, driven by the local agent orchestrator.` +
+          (project.neon
+            ? '\nClosing this PR also releases the ephemeral database branch.'
+            : ''),
       });
       pr = ensured.pr;
       prNumber = pr.number;
@@ -860,24 +874,111 @@ function describeFailure({ result, exitCode, paths }) {
  * Holds the lease while the container runs, and doubles as the cancellation watch: a heartbeat that
  * comes back "not applied" means the row left processing, which is how a closed issue or an expired
  * lease reaches a container that is still working.
+ *
+ * Host-only tasks (e.g. `agent:stage`) pass `containerName` null and a longer `leaseSeconds` so
+ * Cloud Build can outlast the default poll lease without a runner to stop.
  */
-function startHeartbeat(ctx, task, containerName, label) {
+function startHeartbeat(ctx, task, containerName, label, { leaseSeconds } = {}) {
   const intervalMs = Math.max(ctx.config.task.heartbeatSeconds, 5) * 1000;
 
   const timer = setInterval(async () => {
     try {
-      const { applied } = await ctx.queue.heartbeat(task.id);
+      const { applied } = await ctx.queue.heartbeat(
+        task.id,
+        leaseSeconds ? { leaseSeconds } : {}
+      );
       if (applied) return;
 
-      logger.warn(`[Task] ${label} is no longer processing upstream; stopping ${containerName}`);
+      logger.warn(
+        `[Task] ${label} is no longer processing upstream` +
+          (containerName ? `; stopping ${containerName}` : '')
+      );
       clearInterval(timer);
-      await ctx.docker.stop(containerName);
+      if (containerName) await ctx.docker.stop(containerName);
     } catch (err) {
       logger.warn(`[Task] ${label} heartbeat failed: ${err.message}`);
     }
   }, intervalMs);
 
   return () => clearInterval(timer);
+}
+
+/** Lease extension while stage merge + Cloud Run deploy run on the host (no runner). */
+const STAGE_LEASE_SECONDS = 2 * 60 * 60;
+
+/**
+ * Merge agent/issue-N into default_branch, sync local_path, run stage_deploy. No Docker runner.
+ */
+async function handleStageTask(ctx, task, project, label) {
+  const { config, queue } = ctx;
+  const issueNumber = task.github_issue_number;
+  const [owner, repoName] = project.repo.split('/');
+  const gh = createGithubClient({ token: config.secrets.GITHUB_TOKEN, logger });
+  const stopHeartbeat = startHeartbeat(ctx, task, null, label, {
+    leaseSeconds: STAGE_LEASE_SECONDS,
+  });
+
+  try {
+    if (!projectHasStageDeploy(project)) {
+      const body = renderStageComment({
+        defaultBranch: project.default_branch,
+        taskBranch: `agent/issue-${issueNumber}`,
+        stageSha: null,
+        stageUrls: project.stage_urls,
+        deployOk: false,
+        landed: false,
+        error:
+          'Staging is not configured for this project. Set local_path, stage_urls, and ' +
+          'stage_deploy in orchestrator.json (and stage_label in projects.json).',
+      });
+      await gh.commentOnIssue({ owner, repo: repoName, issueNumber, body });
+      await queue.fail(task.id, 'staging not configured for this project', { tokenUsage: null });
+      return;
+    }
+
+    ensureWorkdir(config.paths);
+
+    const result = await runStagePipeline({
+      project,
+      mirrorsDir: config.paths.mirrors,
+      clonesDir: config.paths.clones,
+      issueNumber,
+      taskId: task.id,
+      githubToken: config.secrets.GITHUB_TOKEN,
+      logger,
+    });
+
+    const body = renderStageComment({
+      defaultBranch: result.defaultBranch,
+      taskBranch: result.taskBranch,
+      stageSha: result.stageSha,
+      stageUrls: result.stageUrls,
+      deployOk: true,
+    });
+    await gh.commentOnIssue({ owner, repo: repoName, issueNumber, body });
+    await queue.complete(task.id, { tokenUsage: null });
+    logger.log(`[Task] ${label} stage — landed and deployed ${result.stageSha.slice(0, 7)}`);
+  } catch (err) {
+    const landed = Boolean(err.landed);
+    const body = renderStageComment({
+      defaultBranch: err.defaultBranch || project.default_branch,
+      taskBranch: err.taskBranch || `agent/issue-${issueNumber}`,
+      stageSha: err.stageSha || null,
+      stageUrls: err.stageUrls || project.stage_urls,
+      deployOk: false,
+      landed,
+      error: err.message,
+    });
+    try {
+      await gh.commentOnIssue({ owner, repo: repoName, issueNumber, body });
+    } catch (commentErr) {
+      logger.warn(`[Task] ${label} stage comment failed: ${commentErr.message}`);
+    }
+    await queue.fail(task.id, sanitizeText(err.message, 2000), { tokenUsage: null });
+    logger.error(`[Task] ${label} stage failed: ${err.message}`);
+  } finally {
+    stopHeartbeat();
+  }
 }
 
 /** Waits for the container, stopping it if it outlives TASK_TIMEOUT_MS. */

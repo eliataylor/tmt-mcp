@@ -25,7 +25,8 @@ export function controlLabels(project) {
     project.wireframe_label || 'agent:wireframe',
     project.monitor_label || 'agent:monitor',
     project.test_label || 'agent:test',
-  ];
+    project.stage_label || null,
+  ].filter(Boolean);
 }
 
 export function controlLabelsList(project) {

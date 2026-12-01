@@ -93,6 +93,22 @@ describe('issues events', () => {
     assert.equal(classify({ event: 'issues', payload, project: PROJECT }).action, ACTIONS.TRIAGE);
   });
 
+  test('opened with stage token wakes only when stage_label is configured', () => {
+    const payload = openedPayload({ body: 'Ship to staging `agent:stage`' });
+    assert.equal(classify({ event: 'issues', payload, project: PROJECT }).kind, 'ignore');
+
+    const withStage = { ...PROJECT, stage_label: 'agent:stage' };
+    assert.equal(classify({ event: 'issues', payload, project: withStage }).action, ACTIONS.STAGE);
+  });
+
+  test('multi-token prefers test over stage', () => {
+    const withStage = { ...PROJECT, stage_label: 'agent:stage' };
+    const payload = openedPayload({
+      body: 'Do both `agent:stage` and `agent:test` please',
+    });
+    assert.equal(classify({ event: 'issues', payload, project: withStage }).action, ACTIONS.TEST);
+  });
+
   test('issue labels alone do not wake on open', () => {
     const payload = openedPayload({
       body: 'No token here',

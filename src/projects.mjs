@@ -91,6 +91,8 @@ function normalizeProject(raw, index) {
     wireframe_label: raw.wireframe_label || raw.graphic_label || DEFAULTS.wireframe_label,
     monitor_label: raw.monitor_label || DEFAULTS.monitor_label,
     test_label: raw.test_label || DEFAULTS.test_label,
+    // Optional — omit unless the project opts into host merge + deploy via `agent:stage`.
+    stage_label: raw.stage_label || null,
     mention: raw.mention || DEFAULTS.mention,
     plan_folder: normalizePlanFolder(raw.plan_folder, `${where} (${raw.slug}) "plan_folder"`),
     agent_login: raw.agent_login || null,

@@ -60,6 +60,14 @@ describe('project registry', () => {
     assert.throws(() => loadFrom([{ ...main, trusted_logins: [] }]), /trusted_logins/);
   });
 
+  test('stage_label is optional and passed through when set', () => {
+    const without = loadFrom([main]);
+    assert.equal(without.bySlug('main-app').stage_label, null);
+
+    const withStage = loadFrom([{ ...main, stage_label: 'agent:stage' }]);
+    assert.equal(withStage.bySlug('main-app').stage_label, 'agent:stage');
+  });
+
   test('ALLOW_UNKNOWN_REPOS cannot be turned on', () => {
     assert.doesNotThrow(() => assertKnownReposOnly({}));
     assert.doesNotThrow(() => assertKnownReposOnly({ ALLOW_UNKNOWN_REPOS: 'false' }));

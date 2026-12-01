@@ -16,6 +16,7 @@ export {
   isArtifactAction,
   isExecuteAction,
   isMentionHelpAction,
+  isStageAction,
   isTestAction,
   isTriageAction,
   isTmtCardComment,

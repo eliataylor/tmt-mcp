@@ -19,4 +19,8 @@ fixtures
 scripts
 docs
 README.md
+HOW_IT_WORKS.md
+MODES.md
+CONFIGURATION.md
+CONTRIBUTING.md
 docker-compose*.yml

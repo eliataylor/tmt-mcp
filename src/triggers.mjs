@@ -11,6 +11,7 @@
  *   agent:research / agent:wireframe / agent:sdd / agent:monitor — stage markdown under .agent/plans/{n}/
  *   agent:execute — implement from PLAN.md; write TEST.md Instructions
  *   agent:test — run TEST.md Instructions; write Results
+ *   agent:stage — (optional stage_label) merge task branch into default_branch + host deploy
  *
  * Gates: agent_login already assigned on the issue, plus a backticked token in that event's text.
  * Label/assign webhooks do not wake. Cancel only on issue closed.
@@ -30,6 +31,8 @@ export const ACTIONS = {
   GRAPHIC: 'agent:graphic',
   MONITOR: 'agent:monitor',
   TEST: 'agent:test',
+  /** Host-only: merge agent/issue-N into default_branch and run stage_deploy. */
+  STAGE: 'agent:stage',
   /** @deprecated No longer enqueued; kept for in-flight task mapping. */
   COMMENT: 'comment_created',
   /** Sticky usage reply when wake cannot start a run (missing assignee and/or token). */
@@ -45,6 +48,8 @@ function projectLabels(project) {
     wireframe: project.wireframe_label || 'agent:wireframe',
     monitor: project.monitor_label || 'agent:monitor',
     test: project.test_label || 'agent:test',
+    // No default — only projects that set stage_label wake on `agent:stage`.
+    stage: project.stage_label || null,
   };
 }
 
@@ -119,7 +124,16 @@ export function issueHasAgentAssignee(payload, project) {
  */
 function controlLabelsInStatusOrder(project) {
   const L = projectLabels(project);
-  return [L.triage, L.research, L.wireframe, L.trigger, L.execute, L.test, L.monitor].filter(Boolean);
+  return [
+    L.triage,
+    L.research,
+    L.wireframe,
+    L.trigger,
+    L.execute,
+    L.test,
+    L.stage,
+    L.monitor,
+  ].filter(Boolean);
 }
 
 /** Token name → wake action (trigger maps to SDD). */
@@ -127,6 +141,7 @@ function actionForControlToken(name, project) {
   const L = projectLabels(project);
   if (name === L.execute) return ACTIONS.EXECUTE;
   if (name === L.test) return ACTIONS.TEST;
+  if (name === L.stage) return ACTIONS.STAGE;
   if (name === L.trigger) return ACTIONS.SDD;
   if (name === L.research) return ACTIONS.RESEARCH;
   if (name === L.wireframe) return ACTIONS.WIREFRAME;
@@ -137,7 +152,7 @@ function actionForControlToken(name, project) {
 
 /**
  * First configured control token that appears wrapped in backticks, e.g. `agent:sdd`.
- * Status order: triage → research → wireframe → sdd → execute → test → monitor.
+ * Status order: triage → research → wireframe → sdd → execute → test → stage → monitor.
  */
 export function controlLabelTokenInText(text, project) {
   const haystack = String(text || '');

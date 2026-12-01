@@ -46,7 +46,10 @@ services:
       CONTROL_PORT: 3001
       DB_PATH: /app/data/agent_queue.db
       PROJECTS_CONFIG: /config/projects.json
-      TUNNEL_METRICS_URL: http://cloudflare-tunnel:2000
+      # TUNNEL_METRICS_URL: http://cloudflare-tunnel:2000
+      # Named tunnels do not expose /quicktunnel. Leave unset (or set empty in .env) unless
+      # you temporarily switch back to a quick tunnel for local debugging.
+      TUNNEL_METRICS_URL: ${TUNNEL_METRICS_URL:-}
     ports:
       # Only the control listener is published, and only to loopback. The webhook listener on 3000
       # is deliberately absent: cloudflared reaches it by service name over agent-net, so it needs
@@ -62,9 +65,15 @@ services:
   cloudflare-tunnel:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
+
     # --metrics exposes /quicktunnel, which the server reads at boot to log the public
     # webhook URL. Without it you would have to grep these logs after every restart.
-    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://webhook-server:3000
+    # command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://webhook-server:3000
+
+    # Named tunnel: token from .env (CLOUDFLARE_TUNNEL_TOKEN). Public hostname/route is
+    # configured in the Cloudflare dashboard and must target http://webhook-server:3000.
+    # Compose interpolates the token from the project .env when parsing this file.
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
       webhook-server:
         condition: service_healthy

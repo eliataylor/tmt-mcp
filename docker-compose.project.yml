@@ -9,8 +9,9 @@
 #   docker compose -p main-app --env-file .env.main-app \
 #     -f docker-compose.dev.yml -f docker-compose.project.yml up -d
 #
-# Each stack needs a distinct CONTROL_HOST_PORT and DATA_DIR, and brings up its own cloudflared
-# quick tunnel — so every project gets its own random hostname that changes on restart.
+# Each stack needs a distinct CONTROL_HOST_PORT and DATA_DIR. Shared compose brings up one
+# cloudflared named tunnel; isolated stacks that need separate public hostnames should use
+# separate Cloudflare tunnels / tokens (override CLOUDFLARE_TUNNEL_TOKEN per env file).
 # CONTROL_HOST_PORT is the only published port; the webhook listener is never published.
 
 services:

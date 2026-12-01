@@ -56,6 +56,7 @@ export function buildContext({ event, action, payload, project, deliveryId = nul
       wireframe_label: project.wireframe_label,
       monitor_label: project.monitor_label,
       test_label: project.test_label,
+      stage_label: project.stage_label,
       mention: project.mention,
       plan_folder: project.plan_folder,
     },

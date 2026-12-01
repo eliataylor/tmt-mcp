@@ -16,7 +16,7 @@
       }
     },
     "sqlite-queue": {
-      "comment": "Debugging convenience only. The server container holds this file open in WAL mode across a Docker bind mount, and WAL's shared-memory file does not cross the macOS VM boundary reliably — reads here can be stale or hit locking errors. Use GET /api/agent/tasks for anything that matters. See README.md.",
+      "comment": "Debugging convenience only. The server container holds this file open in WAL mode across a Docker bind mount, and WAL's shared-memory file does not cross the macOS VM boundary reliably — reads here can be stale or hit locking errors. Use GET /api/agent/tasks for anything that matters. See HOW_IT_WORKS.md.",
       "command": "npx",
       "args": [
         "-y",
