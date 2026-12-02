@@ -1,12 +1,15 @@
 import { promises as dns } from 'node:dns';
 
+import { CURSOR_EGRESS_HOSTS, collectBackendRequirements } from './agent-backend.mjs';
+
 /**
  * Destinations a runner is allowed to open. Everything else, including the bridge gateway
  * (the route back to the Mac), is rejected by the filter rules below.
  *
- * TCP 443 only. GitHub is not in the runner's direct list: only the credential proxy's address
- * may dial those hosts, and it injects the token. Runners reach GitHub by opening the proxy
- * port on the sidecar, and reach npm, Cursor, and PostHog directly.
+ * Direct allowlist is TCP 443 only, plus optional hostTcpAllow rules for local llama-server
+ * ports. GitHub is not in the runner's direct list: only the credential proxy's address may
+ * dial those hosts, and it injects the token. Runners reach GitHub by opening the proxy port
+ * on the sidecar, and reach npm, Cursor, and PostHog directly when those backends need them.
  */
 export const GITHUB_EGRESS_HOSTS = [
   'github.com',
@@ -30,20 +33,14 @@ export const GITHUB_SIDECAR_FALLBACK = [
 
 const GITHUB_META_KEYS = ['web', 'api', 'git'];
 
+export const NPM_EGRESS_HOSTS = ['registry.npmjs.org', 'api.npmjs.org'];
+
+export { CURSOR_EGRESS_HOSTS };
+
 export const EGRESS_ALLOW_HOSTS = [
   ...GITHUB_EGRESS_HOSTS,
-  'registry.npmjs.org',
-  'api.npmjs.org',
-  'cursor.com',
-  'api.cursor.com',
-  'api2.cursor.sh',
-  'api2geo.cursor.sh',
-  'api2direct.cursor.sh',
-  'api3.cursor.sh',
-  // Server-assigned agent stream host. The HTTP/2 client always uses HTTPS_PROXY and does not
-  // consult NO_PROXY, so this name has to be reachable on :443 or the proxy returns 502.
-  'agentn.global.api5.cursor.sh',
-  'marketplace.cursorapi.com',
+  ...NPM_EGRESS_HOSTS,
+  ...CURSOR_EGRESS_HOSTS,
 ];
 
 export const POSTHOG_EGRESS_HOSTS = ['mcp.posthog.com', 'us.posthog.com', 'eu.posthog.com'];
@@ -52,9 +49,9 @@ const REQUIRED_HOSTS = new Set([
   'github.com',
   'api.github.com',
   'registry.npmjs.org',
-  'api2.cursor.sh',
-  'agentn.global.api5.cursor.sh',
 ]);
+
+const CURSOR_REQUIRED_HOSTS = new Set(['api2.cursor.sh', 'agentn.global.api5.cursor.sh']);
 
 const IPV4 =
   /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
@@ -63,8 +60,15 @@ const BRIDGE = /^br-[0-9a-f]{12}$/;
 
 const PRIVATE_CIDRS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '127.0.0.0/8'];
 
-export function allowlistHosts({ posthog = false, extra = [] } = {}) {
-  const hosts = [...EGRESS_ALLOW_HOSTS];
+/**
+ * Build the hostname allowlist for boot-time egress.
+ * `cursor` defaults true (legacy). When false, Cursor cloud hosts are omitted so local-only
+ * fleets cannot dial them. npm stays allowed (setup_cmd).
+ */
+export function allowlistHosts({ posthog = false, extra = [], cursor = true, npm = true } = {}) {
+  const hosts = [...GITHUB_EGRESS_HOSTS];
+  if (npm) hosts.push(...NPM_EGRESS_HOSTS);
+  if (cursor) hosts.push(...CURSOR_EGRESS_HOSTS);
   if (posthog) hosts.push(...POSTHOG_EGRESS_HOSTS);
   for (const host of extra) {
     if (host) hosts.push(host);
@@ -87,11 +91,20 @@ export function partitionAllowlist(hosts) {
  * Hosts that must bypass the proxy so they keep the public CA bundle. GitHub is absent on purpose:
  * git and the MCP server reach it through the sidecar, which presents the local CA.
  */
-export function directNoProxy({ posthog = false, extra = [] } = {}) {
-  const { direct } = partitionAllowlist(allowlistHosts({ posthog, extra }));
+export function directNoProxy({
+  posthog = false,
+  extra = [],
+  cursor = true,
+  npm = true,
+  llmHosts = [],
+} = {}) {
+  const { direct } = partitionAllowlist(allowlistHosts({ posthog, extra, cursor, npm }));
   // Leading dots are suffix matches for clients that honor NO_PROXY. The agent HTTP/2 transport
   // does not; its hosts are listed above so their addresses are allowed directly.
-  return ['localhost', '127.0.0.1', '.cursor.sh', '.cursor.com', '.cursorapi.com', ...direct].join(',');
+  // LLM hosts must bypass the GitHub cred proxy so llama-server sees a plain HTTP client.
+  const bypass = ['localhost', '127.0.0.1', ...llmHosts];
+  if (cursor) bypass.push('.cursor.sh', '.cursor.com', '.cursorapi.com');
+  return [...new Set([...bypass, ...direct])].join(',');
 }
 
 /**
@@ -144,11 +157,15 @@ export function egressOptionsFrom(config, env = process.env) {
     .split(',')
     .map((host) => host.trim())
     .filter(Boolean);
+  const backends = collectBackendRequirements(config.projects || []);
   return {
     network: config.runner.network,
     image: config.runner.image,
     posthog: Boolean(config.secrets?.POSTHOG_MCP_API_KEY),
     extraHosts: extra,
+    cursor: backends.needsCursor,
+    npm: true,
+    llmEndpoints: backends.llmEndpoints,
   };
 }
 
@@ -239,7 +256,10 @@ export async function fetchGithubMeta({ fetchImpl = globalThis.fetch, timeoutMs 
  * Resolve the allowlist. Required hosts fail the boot; the rest are skipped with a warning so a
  * missing geo endpoint does not take the orchestrator down.
  */
-export async function resolveAllowlist(hosts, { resolve4 = dns.resolve4, logger = console } = {}) {
+export async function resolveAllowlist(
+  hosts,
+  { resolve4 = dns.resolve4, logger = console, cursor = true } = {}
+) {
   const ips = new Set();
   for (const host of hosts) {
     if (!/^[A-Za-z0-9.-]+$/.test(host)) {
@@ -254,9 +274,17 @@ export async function resolveAllowlist(hosts, { resolve4 = dns.resolve4, logger 
       if (!found.length) throw new Error(`${host} resolved to no addresses`);
     } catch (err) {
       // Mirrors and regional PostHog hosts are optional. Extra hosts the operator named are not.
-      const optionalMirror = EGRESS_ALLOW_HOSTS.includes(host) && !REQUIRED_HOSTS.has(host);
+      const listed =
+        GITHUB_EGRESS_HOSTS.includes(host) ||
+        NPM_EGRESS_HOSTS.includes(host) ||
+        CURSOR_EGRESS_HOSTS.includes(host);
+      const optionalMirror =
+        listed &&
+        !REQUIRED_HOSTS.has(host) &&
+        !(cursor && CURSOR_REQUIRED_HOSTS.has(host));
       const optionalPosthog = POSTHOG_EGRESS_HOSTS.includes(host) && host !== 'mcp.posthog.com';
-      if (optionalMirror || optionalPosthog) {
+      const optionalCursor = !cursor && CURSOR_EGRESS_HOSTS.includes(host);
+      if (optionalMirror || optionalPosthog || optionalCursor) {
         logger.warn(`[Egress] skipping ${host}: ${err.message}`);
         continue;
       }
@@ -264,6 +292,45 @@ export async function resolveAllowlist(hosts, { resolve4 = dns.resolve4, logger 
     }
   }
   return [...ips];
+}
+
+/**
+ * Resolve local LLM endpoints to `{ip, port}` allow rules. IP literals pass through;
+ * hostnames (e.g. host.docker.internal) are resolved at boot.
+ */
+export async function resolveHostTcpAllow(
+  endpoints = [],
+  { resolve4 = dns.resolve4, logger = console } = {}
+) {
+  const rules = [];
+  const seen = new Set();
+  for (const endpoint of endpoints) {
+    const host = endpoint?.host;
+    const port = endpoint?.port;
+    if (!host || !Number.isInteger(port)) continue;
+    let ips;
+    if (IPV4.test(host)) {
+      ips = [host];
+    } else {
+      try {
+        ips = await resolve4(host);
+      } catch (err) {
+        throw new Error(`local llm host ${host} could not be resolved: ${err.message}`);
+      }
+      if (!ips.length) throw new Error(`local llm host ${host} resolved to no addresses`);
+    }
+    for (const ip of ips) {
+      if (!IPV4.test(ip)) {
+        logger.warn(`[Egress] skipping non-IPv4 address for llm host ${host}: ${ip}`);
+        continue;
+      }
+      const key = `${ip}:${port}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rules.push({ ip, port });
+    }
+  }
+  return rules;
 }
 
 /**
@@ -284,6 +351,7 @@ export function renderEgressScript({
   sidecarIp = null,
   proxyPort = 3128,
   adminPort = 3129,
+  hostTcpAllow = [],
 }) {
   if (!BRIDGE.test(bridge)) throw new Error(`refusing egress script for bridge "${bridge}"`);
   if (!IPV4.test(gateway)) throw new Error(`refusing egress script for gateway "${gateway}"`);
@@ -299,6 +367,12 @@ export function renderEgressScript({
   }
   for (const dest of githubIps) {
     if (!isGithubDest(dest)) throw new Error(`refusing egress script for GitHub destination "${dest}"`);
+  }
+  for (const rule of hostTcpAllow) {
+    if (!IPV4.test(rule?.ip || '')) {
+      throw new Error(`refusing egress script for host tcp address "${rule?.ip}"`);
+    }
+    assertPort(rule.port);
   }
 
   // A runner allow-rule for an address inside a GitHub prefix would let it skip the proxy.
@@ -330,6 +404,13 @@ export function renderEgressScript({
   // below would drop it and every lookup would fail with EAI_AGAIN. Port 53 to those
   // nameservers only; the rest of the private range stays rejected.
   lines.push(...dnsAllowLines(bridge));
+  // Local llama-server (or mistral.rs) on the host: allow the specific IP:port before the
+  // gateway / private-range rejects. Order matters.
+  for (const rule of hostTcpAllow) {
+    lines.push(
+      `$IPT -A TMT-AGENT-EGRESS -i ${bridge} -p tcp -d ${rule.ip} --dport ${rule.port} -j RETURN`
+    );
+  }
   lines.push(`$IPT -A TMT-AGENT-EGRESS -i ${bridge} -d ${gateway} -j REJECT`);
   if (subnet) lines.push(`$IPT -A TMT-AGENT-EGRESS -i ${bridge} -d ${subnet} -j REJECT`);
   for (const cidr of PRIVATE_CIDRS) {

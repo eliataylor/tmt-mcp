@@ -13,6 +13,7 @@ import {
   revokeGrant,
   runnerSecrets,
 } from './cred-proxy-host.mjs';
+import { collectBackendRequirements, localOfflineEnv } from './agent-backend.mjs';
 import { directNoProxy, egressOptionsFrom } from './egress.mjs';
 import { leakNeedles } from './leak.mjs';
 import { refuseIfLeak } from './leak-alert.mjs';
@@ -109,13 +110,21 @@ const logger = console;
 async function bootChecks(ctx) {
   const { config, queue, docker, herdrAvailable } = ctx;
 
-  const missing = ['AGENT_POLL_SECRET', 'GITHUB_TOKEN', 'CURSOR_API_KEY'].filter(
-    (name) => !config.secrets[name]
-  );
+  const backends = collectBackendRequirements(config.projects);
+  const required = ['AGENT_POLL_SECRET', 'GITHUB_TOKEN'];
+  if (backends.needsCursor) required.push('CURSOR_API_KEY');
+  const missing = required.filter((name) => !config.secrets[name]);
   if (missing.length) {
     throw new Error(
       `Missing required secret(s): ${missing.join(', ')}. Set them in .env.orchestrator, or ` +
         'enable SECRETS_FROM_KEYCHAIN=true to read them from the macOS Keychain.'
+    );
+  }
+  if (backends.needsLocal) {
+    logger.log(
+      `[Boot] local agent backend enabled for ${backends.llmEndpoints
+        .map((e) => `${e.host}:${e.port}`)
+        .join(', ')}`
     );
   }
 
@@ -501,17 +510,33 @@ async function handleTask(ctx, task) {
           logger.warn(`[Task] ${label} could not revoke the proxy grant: ${err.message}`);
         });
     }
+    const agentBackend = project.agent.backend || 'cursor';
+    const llmHosts = (egressOpts.llmEndpoints || []).flatMap((endpoint) => {
+      const hosts = [endpoint.host];
+      if (endpoint.host !== 'host.docker.internal') hosts.push('host.docker.internal');
+      return hosts;
+    });
     writeSecrets(
       paths,
       runnerSecrets({
+        backend: agentBackend,
         cursorApiKey: config.secrets.CURSOR_API_KEY,
         proxyUrl: proxyUrl({
           host: ctx.proxy?.sidecarIp || '127.0.0.1',
           port: ctx.proxy?.proxyPort,
           grant,
         }),
-        noProxy: directNoProxy({ posthog: egressOpts.posthog, extra: egressOpts.extraHosts }),
+        noProxy: directNoProxy({
+          posthog: egressOpts.posthog,
+          extra: egressOpts.extraHosts,
+          cursor: egressOpts.cursor,
+          npm: egressOpts.npm,
+          llmHosts,
+        }),
         posthogEnv: resolvePosthogRunnerEnv({ project, secrets: config.secrets }),
+        localLlmBaseUrl: project.agent.llm_base_url,
+        llamaServerApiKey: config.secrets.LLAMA_SERVER_API_KEY,
+        offlineEnv: agentBackend === 'local' ? localOfflineEnv() : {},
       })
     );
 
@@ -533,6 +558,7 @@ async function handleTask(ctx, task) {
       noExecTmp: config.runner.noExecTmp,
       env: {
         TASK_ID: task.id,
+        AGENT_BACKEND: agentBackend,
         AGENT_MODEL: project.agent.model,
         SETUP_CMD: project.agent.setup_cmd,
         CHAT_ID: prior.chat_id,
@@ -542,6 +568,7 @@ async function handleTask(ctx, task) {
       },
       gatewayIp: ctx.gatewayIp,
       caCert: ctx.proxy?.caCert,
+      allowHostGateway: agentBackend === 'local',
       labels: { project: slug, issue: String(issueNumber), 'task-id': task.id },
       // Always detached: herdr pane run only submits Enter in the pane and returns immediately.
       detach: true,

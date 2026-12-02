@@ -18,6 +18,8 @@ export function leakNeedles({ secrets = {}, canary = null, databaseUrls = null }
     GITHUB_TOKEN: secrets.GITHUB_TOKEN,
     CURSOR_API_KEY: secrets.CURSOR_API_KEY,
     POSTHOG_MCP_API_KEY: secrets.POSTHOG_MCP_API_KEY,
+    // Only a needle when the operator set a real key; the default dummy is too short / generic.
+    LLAMA_SERVER_API_KEY: secrets.LLAMA_SERVER_API_KEY,
   };
   for (const [name, url] of Object.entries(urls || {})) {
     if (!/^[A-Z0-9_]+$/.test(name)) continue;

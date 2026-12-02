@@ -220,11 +220,13 @@ const runArgs = buildRunArgs({
   noExecTmp: config.runner.noExecTmp,
   env: {
     TASK_ID: taskId,
+    AGENT_BACKEND: project.agent.backend || 'cursor',
     AGENT_MODEL: project.agent.model,
     SETUP_CMD: project.agent.setup_cmd,
     CHAT_ID: args.resume ? 'chat-from-state-json' : undefined,
     ...githubMcpEnv(verdict.action),
   },
+  allowHostGateway: (project.agent.backend || 'cursor') === 'local',
   labels: { project: slug, issue: String(issueNumber), 'task-id': taskId },
   detach: false,
 });

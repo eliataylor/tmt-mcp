@@ -23,9 +23,18 @@ export function proxyUrl({ host, port = PROXY_PORT, grant }) {
  * What the runner's secrets file is allowed to contain. There is no GitHub token key: the proxy
  * holds that, and the grant in the proxy URL is useless off the runner network.
  */
-export function runnerSecrets({ cursorApiKey, proxyUrl: url, noProxy, posthogEnv = {} }) {
-  return {
-    CURSOR_API_KEY: cursorApiKey,
+export function runnerSecrets({
+  backend = 'cursor',
+  cursorApiKey,
+  proxyUrl: url,
+  noProxy,
+  posthogEnv = {},
+  localLlmBaseUrl = null,
+  llamaServerApiKey = null,
+  offlineEnv = {},
+}) {
+  const secrets = {
+    AGENT_BACKEND: backend === 'local' ? 'local' : 'cursor',
     https_proxy: url,
     http_proxy: url,
     HTTPS_PROXY: url,
@@ -34,6 +43,18 @@ export function runnerSecrets({ cursorApiKey, proxyUrl: url, noProxy, posthogEnv
     NO_PROXY: noProxy,
     ...posthogEnv,
   };
+  if (backend === 'local') {
+    if (!localLlmBaseUrl) throw new Error('local backend requires localLlmBaseUrl');
+    secrets.LOCAL_LLM_BASE_URL = localLlmBaseUrl;
+    // OpenAI-compatible clients often require a non-empty key even when the server ignores it.
+    // Keep the default under the leak needle minimum length.
+    secrets.LLAMA_SERVER_API_KEY = llamaServerApiKey || 'local';
+    Object.assign(secrets, offlineEnv);
+  } else {
+    if (!cursorApiKey) throw new Error('cursor backend requires cursorApiKey');
+    secrets.CURSOR_API_KEY = cursorApiKey;
+  }
+  return secrets;
 }
 
 export function buildProxyRunArgs({

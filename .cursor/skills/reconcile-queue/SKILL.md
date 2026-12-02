@@ -34,7 +34,7 @@ npm run reconcile -- --comments
 | --- | --- |
 | **Queue action** | What `classify()` in `src/triggers.mjs` would enqueue (`agent:plan`, `agent:execute`, `agent:test`, `agent:research`, …) or `—` if ignored |
 | **Latest task** | Most recent queue row for that issue (any time), not only since the event |
-| **Next step** | Copy-paste `npm run reconcile -- --enqueue <#>` when a row missed the queue; `queued` / `task completed after event` → usually no action |
+| **Next step** | Copy-paste the suggested `npm run reconcile -- … --enqueue <#>` (keeps your `--since` / `--project` so row numbers stay stable); `queued` / `task completed after event` → usually no action |
 
 ## Enqueue options
 

@@ -15,6 +15,8 @@ ARG GITHUB_MCP_VERSION=1.12.2
 # cursor-agent resolves its own download, so the pin is a post-install version assertion: an
 # upstream bump fails the build here instead of silently changing the agent under you.
 ARG CURSOR_AGENT_VERSION=2026.12.01
+# OpenCode 2 for local (llama-server) runs. Asserted post-install like cursor-agent.
+ARG OPENCODE_VERSION=2.4.3
 # Deliberately no default: BuildKit fills this in from the target platform, and a default here
 # would shadow it and silently install an x86_64 binary into an arm64 image.
 ARG TARGETARCH
@@ -48,7 +50,7 @@ RUN set -eux; \
     rm -rf /tmp/*
 
 COPY docker/agent-entrypoint.sh /usr/local/bin/agent-entrypoint.sh
-COPY orchestrator/cred-proxy.mjs orchestrator/leak.mjs /usr/local/lib/tmt/
+COPY orchestrator/cred-proxy.mjs orchestrator/leak.mjs orchestrator/agent-backend.mjs /usr/local/lib/tmt/
 RUN chmod 0755 /usr/local/bin/agent-entrypoint.sh
 
 # A fixed uid so the per-issue home volume, which this image seeds, stays writable at runtime.
@@ -78,4 +80,15 @@ RUN set -eux; \
 WORKDIR /workspace
 # Entrypoint starts as root to chown the node_modules and home volumes, then drops to agent.
 USER root
+# OpenCode ships platform binaries via optional deps; install system-wide for a stable PATH.
+RUN set -eux; \
+    npm install -g "@opencode/cli@${OPENCODE_VERSION}"; \
+    installed="$(opencode --version 2>/dev/null | tr -d '[:space:]' || true)"; \
+    echo "installed opencode: ${installed}"; \
+    case "${installed}" in \
+      *"${OPENCODE_VERSION}"*|*"v${OPENCODE_VERSION}"*) : ;; \
+      *) echo "opencode version drift: expected ${OPENCODE_VERSION}, got ${installed}." >&2; \
+         echo "Review the change, then bump OPENCODE_VERSION." >&2; exit 1 ;; \
+    esac; \
+    command -v rg >/dev/null
 ENTRYPOINT ["/usr/local/bin/agent-entrypoint.sh"]

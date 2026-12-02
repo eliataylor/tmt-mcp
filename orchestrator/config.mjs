@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 
+import { normalizeBackend, parseLlmBaseUrl } from './agent-backend.mjs';
 import { loadRegistry } from '../src/projects.mjs';
 
 /** Expand a leading `~/` so orchestrator.json can use home-relative local_path values. */
@@ -29,6 +30,8 @@ const SECRET_NAMES = [
   'CURSOR_API_KEY',
   'NEON_API_KEY',
   'POSTHOG_MCP_API_KEY',
+  // Optional dummy/real key for OpenAI-compatible llama-server clients (local backend only).
+  'LLAMA_SERVER_API_KEY',
 ];
 
 /** Minimal dotenv reader. Existing environment always wins, so a shell export overrides the file. */
@@ -135,6 +138,17 @@ function mergeProject(registryEntry, orchestratorEntry = {}, defaults = {}) {
     ? orchestratorEntry.stage_deploy
     : [];
 
+  const backend = normalizeBackend(agent.backend);
+  const llmBaseUrl = agent.llm_base_url || null;
+  if (backend === 'local') {
+    parseLlmBaseUrl(llmBaseUrl);
+    if (!agent.model) {
+      throw new Error(
+        `orchestrator project "${registryEntry.slug}" has agent.backend=local but no agent.model`
+      );
+    }
+  }
+
   return {
     ...registryEntry,
     local_path: expandHomePath(orchestratorEntry.local_path || null),
@@ -145,9 +159,11 @@ function mergeProject(registryEntry, orchestratorEntry = {}, defaults = {}) {
     stage_urls: stageUrls,
     stage_deploy: stageDeploy,
     agent: {
+      backend,
       model: agent.model || null,
       setup_cmd: agent.setup_cmd || null,
       timeout_ms: agent.timeout_ms || null,
+      llm_base_url: backend === 'local' ? String(llmBaseUrl).trim() : llmBaseUrl,
     },
     fetch_url,
     push_url,

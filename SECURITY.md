@@ -56,13 +56,15 @@ Three credentials are deliberately split:
 | ----------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------- |
 | Webhook secret (`WEBHOOK_SECRET_*`, one per repository)                 | Queue container                          | Enqueue a task for that one repository                |
 | `AGENT_POLL_SECRET`                                                     | Queue container and the orchestrator     | Lease, complete, fail, inspect, and replay deliveries |
-| `GITHUB_TOKEN`, `CURSOR_API_KEY`, `NEON_API_KEY`, `POSTHOG_MCP_API_KEY` | Orchestrator host (env file or Keychain) | GitHub writes, the agent, Neon control plane, PostHog |
+| `GITHUB_TOKEN`, `CURSOR_API_KEY`, `NEON_API_KEY`, `POSTHOG_MCP_API_KEY`, optional `LLAMA_SERVER_API_KEY` | Orchestrator host (env file or Keychain) | GitHub writes, the agent (Cursor and/or local), Neon control plane, PostHog |
 
 
-The runner receives `CURSOR_API_KEY`, a per-task proxy grant, optional PostHog settings, and
+The runner receives either `CURSOR_API_KEY` (Cursor backend) or `LOCAL_LLM_BASE_URL` plus
+offline OpenCode env (local backend), a per-task proxy grant, optional PostHog settings, and
 — when the project has a Neon block — a branch `DATABASE_URL` in `.env.local`. It does not
 receive the GitHub token, the Neon API key, the poll secret, or the webhook secret.
 `writeSecrets` refuses to write those three forbidden keys and throws if a caller tries.
+Local LLM setup and egress: [docs/LOCAL_LLM.md](docs/LOCAL_LLM.md).
 
 ## Controls
 

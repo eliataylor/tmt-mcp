@@ -457,6 +457,7 @@ describe('runner credential wiring', () => {
       noProxy: 'registry.npmjs.org',
     });
     assert.equal(Object.hasOwn(secrets, 'GITHUB_TOKEN'), false);
+    assert.equal(secrets.AGENT_BACKEND, 'cursor');
     assert.equal(secrets.https_proxy.includes(TOKEN), false);
     assert.match(secrets.https_proxy, new RegExp(`tmt:${grant}@172\\.28\\.0\\.2:3128`));
     const argv = buildProxyRunArgs({

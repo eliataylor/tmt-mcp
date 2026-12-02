@@ -9,6 +9,7 @@ import {
   githubSidecarDestinations,
   GITHUB_SIDECAR_FALLBACK,
   resolveAllowlist,
+  resolveHostTcpAllow,
   RUNNER_SUBNET,
   runnerNetworkAction,
   runnerNetworkCreateArgs,
@@ -113,6 +114,8 @@ export function buildRunArgs({
   detach = true,
   gatewayIp = null,
   caCert = null,
+  /** When true, map host.docker.internal to the Docker host gateway (local LLM path). */
+  allowHostGateway = false,
 }) {
   const args = ['run'];
 
@@ -124,12 +127,18 @@ export function buildRunArgs({
   // egress chain installed on this network; NAT alone is not the allowlist.
   args.push('--network', network);
 
-  // Docker Desktop injects these names to reach the host. Blackholing them removes the easy path.
-  // The bridge gateway IP is rejected by the TMT-AGENT-EGRESS chain (see ensureEgress); mapping
-  // the name here covers tools that look the gateway up instead of dialing the raw address.
-  args.push('--add-host', 'host.docker.internal:127.0.0.1');
-  args.push('--add-host', 'gateway.docker.internal:127.0.0.1');
-  if (gatewayIp) args.push('--add-host', 'tmt-gateway:127.0.0.1');
+  // Docker Desktop injects these names to reach the host. Blackholing them removes the easy path
+  // for Cursor-only fleets. Local LLM runs need the real host gateway so llama-server is reachable;
+  // egress still pins the allow to the configured llm_base_url IP:port only.
+  if (allowHostGateway) {
+    args.push('--add-host', 'host.docker.internal:host-gateway');
+    args.push('--add-host', 'gateway.docker.internal:host-gateway');
+    if (gatewayIp) args.push('--add-host', `tmt-gateway:${gatewayIp}`);
+  } else {
+    args.push('--add-host', 'host.docker.internal:127.0.0.1');
+    args.push('--add-host', 'gateway.docker.internal:127.0.0.1');
+    if (gatewayIp) args.push('--add-host', 'tmt-gateway:127.0.0.1');
+  }
 
   args.push('--cap-drop', 'ALL');
   // gosu in the entrypoint needs these after cap-drop; without them the container exits before
@@ -255,13 +264,17 @@ export function createDocker({ logger = console, dryRun = false } = {}) {
       image,
       posthog = false,
       extraHosts = [],
+      cursor = true,
+      npm = true,
+      llmEndpoints = [],
       resolve4,
       sidecarIp = null,
+      hostTcpAllow = null,
     } = {}) {
-      const hosts = allowlistHosts({ posthog, extra: extraHosts });
+      const hosts = allowlistHosts({ posthog, extra: extraHosts, cursor, npm });
       if (dryRun) {
         logger.log(`[DryRun] egress policy for ${network} (${hosts.length} hosts)`);
-        return { gateway: null, allowedIps: [], sidecarIp };
+        return { gateway: null, allowedIps: [], sidecarIp, hostTcpAllow: hostTcpAllow || [] };
       }
       if (!sidecarIp) {
         throw new Error('runner egress requires the credential proxy address');
@@ -279,14 +292,24 @@ export function createDocker({ logger = console, dryRun = false } = {}) {
         githubIps = [...GITHUB_SIDECAR_FALLBACK];
       }
       // A GitHub name that falls outside the published ranges is still allowed from the sidecar only.
-      for (const ip of await resolveAllowlist(github, { resolve4, logger })) {
+      for (const ip of await resolveAllowlist(github, { resolve4, logger, cursor })) {
         if (!githubIps.some((dest) => dest === ip)) githubIps.push(ip);
       }
-      const allowedIps = await resolveAllowlist(direct, { resolve4, logger });
-      const script = renderEgressScript({ ...parsed, allowedIps, githubIps, sidecarIp });
+      const allowedIps = await resolveAllowlist(direct, { resolve4, logger, cursor });
+      const tcpAllow =
+        hostTcpAllow ||
+        (await resolveHostTcpAllow(llmEndpoints, { resolve4, logger }));
+      const script = renderEgressScript({
+        ...parsed,
+        allowedIps,
+        githubIps,
+        sidecarIp,
+        hostTcpAllow: tcpAllow,
+      });
       logger.log(
         `[Docker] egress on ${parsed.bridge}: GitHub ranges only from ${sidecarIp}, ` +
-          `${allowedIps.length} direct address(es) on :443`
+          `${allowedIps.length} direct address(es) on :443` +
+          (tcpAllow.length ? `, ${tcpAllow.length} host tcp allow(s) for local LLM` : '')
       );
       try {
         await run('docker', [
@@ -307,7 +330,7 @@ export function createDocker({ logger = console, dryRun = false } = {}) {
             `(npm run runner:build). ${err.message}`
         );
       }
-      return { gateway: parsed.gateway, allowedIps };
+      return { gateway: parsed.gateway, allowedIps, hostTcpAllow: tcpAllow };
     },
 
     async start(args) {

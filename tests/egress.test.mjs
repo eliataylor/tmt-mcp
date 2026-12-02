@@ -31,6 +31,7 @@ describe('egress allowlist', () => {
     assert.ok(!plain.includes('mcp.posthog.com'));
     assert.ok(allowlistHosts({ posthog: true, extra: ['example.com'] }).includes('example.com'));
     assert.ok(allowlistHosts({ posthog: true }).includes('mcp.posthog.com'));
+    assert.ok(!allowlistHosts({ cursor: false }).includes('api2.cursor.sh'));
   });
 
   test('derives the gateway and the bridge name from a docker inspect payload', () => {

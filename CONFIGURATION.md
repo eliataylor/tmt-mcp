@@ -90,6 +90,20 @@ Boot checks the queue health endpoint, `docker info`, the runner image, `git --v
 
 The orchestrator polls only while under `MAX_CONCURRENT_TASKS`. Each task gets its own clone and runner container. How a task moves through clone, branch, PR, Neon, run, and relay is in [HOW_IT_WORKS.md](HOW_IT_WORKS.md#orchestrator).
 
+### Agent backend
+
+Per-project `agent` settings in `orchestrator.json` (merged over `defaults.agent`):
+
+| Field | Default | Notes |
+| --- | --- | --- |
+| `backend` | `cursor` | `cursor` runs `cursor-agent`; `local` runs OpenCode 2 against a host OpenAI-compatible server. |
+| `model` | — | Cursor model id, or the `/v1/models` id for local. Required when `backend` is `local`. |
+| `llm_base_url` | — | Required for `local`. Docker-reachable base URL ending in `/v1` (e.g. `http://host.docker.internal:8080/v1`). |
+| `setup_cmd` | — | Optional shell before the agent (npm is allowed through egress). |
+| `timeout_ms` | — | Optional inner agent timeout. |
+
+Local setup, egress, and offline OpenCode hardening: [docs/LOCAL_LLM.md](docs/LOCAL_LLM.md).
+
 To inspect reasoning, commands, and web requests after a run, see [DEBUG.md](DEBUG.md).
 
 ### Preview comments

@@ -130,11 +130,24 @@ fi
 # back into this process, git, or the MCP server.
 unset GITHUB_TOKEN
 
-: "${CURSOR_API_KEY:?CURSOR_API_KEY missing from secrets env}"
+AGENT_BACKEND="${AGENT_BACKEND:-cursor}"
+case "${AGENT_BACKEND}" in
+  cursor|local) ;;
+  *) fail_setup "AGENT_BACKEND must be cursor or local, got ${AGENT_BACKEND}" ;;
+esac
+
 : "${https_proxy:?https_proxy missing from secrets env}"
 [ -r "${CA_FILE}" ] || fail_setup "${CA_FILE} is not readable"
 [ -r "${PROMPT_FILE}" ] || fail_setup "${PROMPT_FILE} is missing"
 [ -n "${GITHUB_TOOLSETS:-}" ] || fail_setup "GITHUB_TOOLSETS is missing"
+
+if [ "${AGENT_BACKEND}" = "cursor" ]; then
+  : "${CURSOR_API_KEY:?CURSOR_API_KEY missing from secrets env}"
+else
+  : "${LOCAL_LLM_BASE_URL:?LOCAL_LLM_BASE_URL missing from secrets env}"
+  : "${AGENT_MODEL:?AGENT_MODEL missing for local backend}"
+  : "${LLAMA_SERVER_API_KEY:?LLAMA_SERVER_API_KEY missing from secrets env}"
+fi
 
 # The clone is a bind mount owned by the host user, so git refuses it as dubious ownership
 # without this. Harmless when the uids already agree.
@@ -216,10 +229,50 @@ write_cursor_mcp_json() {
   chmod 600 "${mcp_path}" || true
 }
 
-mkdir -p "${HOME}/.cursor" || fail_setup "cannot write ${HOME}/.cursor"
-write_cursor_mcp_json
+write_opencode_config() {
+  local config_path="${HOME}/.config/opencode/opencode.json"
+  mkdir -p "$(dirname "${config_path}")" || fail_setup "cannot write ${config_path}"
+  node /usr/local/lib/tmt/agent-backend.mjs write-opencode-config "${config_path}" \
+    || fail_setup "failed to write OpenCode config"
+  chmod 600 "${config_path}" || true
+  echo "[entrypoint] wrote OpenCode config at ${config_path}" | tee -a "${LOG_FILE}"
+}
 
-# Tests stop once gitconfig and mcp.json exist. The container never sets this.
+# Prefer the last usage object from OpenCode --format json NDJSON (tolerant of several shapes).
+extract_opencode_token_usage() {
+  local out="$1"
+  local usage=""
+  usage="$(printf '%s\n' "${out}" | jq -Rn '
+    def as_usage:
+      if type != "object" then empty
+      elif (.usage | type) == "object" then .usage
+      elif (.tokens | type) == "object" then .tokens
+      elif (.properties.usage | type) == "object" then .properties.usage
+      else empty end;
+    def normalize:
+      {
+        inputTokens: (.inputTokens // .input // .promptTokens // 0),
+        outputTokens: (.outputTokens // .output // .completionTokens // 0),
+        cacheReadTokens: (.cacheReadTokens // .cache_read // .cacheRead // 0),
+        cacheWriteTokens: (.cacheWriteTokens // .cache_write // .cacheWrite // 0)
+      };
+    [inputs | select(length > 0) | fromjson? | as_usage | normalize]
+    | last // empty
+  ' 2>/dev/null)" || usage=""
+  if [ -z "${usage}" ] || [ "${usage}" = "null" ]; then
+    return 1
+  fi
+  normalize_token_usage "${usage}"
+}
+
+if [ "${AGENT_BACKEND}" = "cursor" ]; then
+  mkdir -p "${HOME}/.cursor" || fail_setup "cannot write ${HOME}/.cursor"
+  write_cursor_mcp_json
+else
+  write_opencode_config
+fi
+
+# Tests stop once gitconfig and mcp/opencode config exist. The container never sets this.
 if [ "${TMT_ENTRYPOINT_STOP:-}" = "config" ]; then
   exit 0
 fi
@@ -235,58 +288,97 @@ if [ -n "${SETUP_CMD:-}" ]; then
   fi
 fi
 
-# cursor-agent lives only in here, so the chat id is minted here and reported back in result.json.
-# The orchestrator stores it so a follow-up comment on this issue resumes the same conversation
-# instead of starting cold. Failing to mint one is not fatal; it only costs continuity.
-#
-# Bounded, because create-chat blocks indefinitely on an invalid CURSOR_API_KEY rather than
-# erroring out. Without this the container sits there until the orchestrator's TASK_TIMEOUT_MS
-# fires, burning a concurrency slot on a task that can never succeed.
-if [ -z "${CHAT_ID}" ]; then
-  minted="$(timeout "${CHAT_MINT_TIMEOUT_SECONDS:-90}" \
-    cursor-agent create-chat 2>>"${LOG_FILE}" | tr -d '[:space:]')" || minted=""
-  if [ -n "${minted}" ]; then
-    CHAT_ID="${minted}"
-    echo "[entrypoint] created chat ${CHAT_ID}" | tee -a "${LOG_FILE}"
+if [ "${AGENT_BACKEND}" = "cursor" ]; then
+  # cursor-agent lives only in here, so the chat id is minted here and reported back in result.json.
+  # The orchestrator stores it so a follow-up comment on this issue resumes the same conversation
+  # instead of starting cold. Failing to mint one is not fatal; it only costs continuity.
+  #
+  # Bounded, because create-chat blocks indefinitely on an invalid CURSOR_API_KEY rather than
+  # erroring out. Without this the container sits there until the orchestrator's TASK_TIMEOUT_MS
+  # fires, burning a concurrency slot on a task that can never succeed.
+  if [ -z "${CHAT_ID}" ]; then
+    minted="$(timeout "${CHAT_MINT_TIMEOUT_SECONDS:-90}" \
+      cursor-agent create-chat 2>>"${LOG_FILE}" | tr -d '[:space:]')" || minted=""
+    if [ -n "${minted}" ]; then
+      CHAT_ID="${minted}"
+      echo "[entrypoint] created chat ${CHAT_ID}" | tee -a "${LOG_FILE}"
+    else
+      echo "[entrypoint] could not create a chat id; continuing without resume support" \
+        | tee -a "${LOG_FILE}"
+    fi
   else
-    # Not fatal on its own: it only costs conversation continuity. If the key is the problem, the
-    # agent run below fails immediately and reports that as the real error.
-    echo "[entrypoint] could not create a chat id; continuing without resume support" \
-      | tee -a "${LOG_FILE}"
+    echo "[entrypoint] resuming chat ${CHAT_ID}" | tee -a "${LOG_FILE}"
   fi
+
+  args=(--print --output-format json --force --trust --approve-mcps)
+  [ -n "${AGENT_MODEL:-}" ] && args+=(--model "${AGENT_MODEL}")
+  [ -n "${CHAT_ID}" ] && args+=(--resume "${CHAT_ID}")
+
+  echo "[entrypoint] starting cursor-agent ${args[*]}" | tee -a "${LOG_FILE}"
+
+  agent=(cursor-agent)
+  if [ -n "${AGENT_TIMEOUT_SECONDS:-}" ]; then
+    agent=(timeout --signal=TERM --kill-after=30 "${AGENT_TIMEOUT_SECONDS}" cursor-agent)
+  fi
+
+  agent_out_file="$(mktemp)"
+  "${agent[@]}" "${args[@]}" "$(cat "${PROMPT_FILE}")" >"${agent_out_file}" 2>&1
+  code=$?
+  tee -a "${LOG_FILE}" < "${agent_out_file}" >/dev/null
+  agent_out="$(cat "${agent_out_file}")"
+  rm -f "${agent_out_file}"
+
+  if [ "${code}" -eq 124 ] && [ -n "${AGENT_TIMEOUT_SECONDS:-}" ]; then
+    echo "[entrypoint] cursor-agent timed out after ${AGENT_TIMEOUT_SECONDS}s" | tee -a "${LOG_FILE}"
+  fi
+  echo "[entrypoint] cursor-agent exited ${code}" | tee -a "${LOG_FILE}"
+
+  TOKEN_USAGE_JSON="$(extract_token_usage_from_output "${agent_out}")" || TOKEN_USAGE_JSON=""
 else
-  echo "[entrypoint] resuming chat ${CHAT_ID}" | tee -a "${LOG_FILE}"
+  # OpenCode 2 local path: private server, auto-approve, NDJSON for usage parsing.
+  # Session resume uses the same CHAT_ID field the orchestrator already persists.
+  args=(run --standalone --format json --auto --archived)
+  [ -n "${AGENT_MODEL:-}" ] && args+=(--model "local-llama/${AGENT_MODEL}")
+  if [ -n "${CHAT_ID}" ]; then
+    args+=(--session "${CHAT_ID}")
+    echo "[entrypoint] resuming OpenCode session ${CHAT_ID}" | tee -a "${LOG_FILE}"
+  fi
+
+  echo "[entrypoint] starting opencode ${args[*]}" | tee -a "${LOG_FILE}"
+
+  agent=(opencode)
+  if [ -n "${AGENT_TIMEOUT_SECONDS:-}" ]; then
+    agent=(timeout --signal=TERM --kill-after=30 "${AGENT_TIMEOUT_SECONDS}" opencode)
+  fi
+
+  agent_out_file="$(mktemp)"
+  "${agent[@]}" "${args[@]}" "$(cat "${PROMPT_FILE}")" >"${agent_out_file}" 2>&1
+  code=$?
+  tee -a "${LOG_FILE}" < "${agent_out_file}" >/dev/null
+  agent_out="$(cat "${agent_out_file}")"
+  rm -f "${agent_out_file}"
+
+  if [ "${code}" -eq 124 ] && [ -n "${AGENT_TIMEOUT_SECONDS:-}" ]; then
+    echo "[entrypoint] opencode timed out after ${AGENT_TIMEOUT_SECONDS}s" | tee -a "${LOG_FILE}"
+  fi
+  echo "[entrypoint] opencode exited ${code}" | tee -a "${LOG_FILE}"
+
+  # Prefer an explicit session id from NDJSON when present so follow-ups can resume.
+  if [ -z "${CHAT_ID}" ]; then
+    minted="$(printf '%s\n' "${agent_out}" | jq -Rn '
+      [inputs | select(length > 0) | fromjson? | select(type == "object")
+        | (.sessionID // .sessionId // .session_id // .properties.sessionID // empty)]
+      | last // empty
+    ' 2>/dev/null)" || minted=""
+    if [ -n "${minted}" ] && [ "${minted}" != "null" ]; then
+      CHAT_ID="${minted}"
+      echo "[entrypoint] captured OpenCode session ${CHAT_ID}" | tee -a "${LOG_FILE}"
+    fi
+  fi
+
+  TOKEN_USAGE_JSON="$(extract_opencode_token_usage "${agent_out}")" || TOKEN_USAGE_JSON=""
 fi
 
-args=(--print --output-format json --force --trust --approve-mcps)
-[ -n "${AGENT_MODEL:-}" ] && args+=(--model "${AGENT_MODEL}")
-[ -n "${CHAT_ID}" ] && args+=(--resume "${CHAT_ID}")
-
-echo "[entrypoint] starting cursor-agent ${args[*]}" | tee -a "${LOG_FILE}"
-
-# AGENT_TIMEOUT_SECONDS is an optional inner bound. The orchestrator's TASK_TIMEOUT_MS is the real
-# authority, so this stays unset by default; when it is set, exit 124 says the agent ran out of time
-# rather than leaving a `docker stop` to look like a crash.
-agent=(cursor-agent)
-if [ -n "${AGENT_TIMEOUT_SECONDS:-}" ]; then
-  agent=(timeout --signal=TERM --kill-after=30 "${AGENT_TIMEOUT_SECONDS}" cursor-agent)
-fi
-
-# Capture stdout/stderr for usage parsing while still appending to run.log. PIPESTATUS is why
-# this is bash and not sh: tee must not mask the agent's exit code.
-agent_out_file="$(mktemp)"
-"${agent[@]}" "${args[@]}" "$(cat "${PROMPT_FILE}")" >"${agent_out_file}" 2>&1
-code=$?
-tee -a "${LOG_FILE}" < "${agent_out_file}" >/dev/null
-agent_out="$(cat "${agent_out_file}")"
-rm -f "${agent_out_file}"
-
-if [ "${code}" -eq 124 ] && [ -n "${AGENT_TIMEOUT_SECONDS:-}" ]; then
-  echo "[entrypoint] cursor-agent timed out after ${AGENT_TIMEOUT_SECONDS}s" | tee -a "${LOG_FILE}"
-fi
-echo "[entrypoint] cursor-agent exited ${code}" | tee -a "${LOG_FILE}"
-
-TOKEN_USAGE_JSON="$(extract_token_usage_from_output "${agent_out}")" || TOKEN_USAGE_JSON=""
 if [ -n "${TOKEN_USAGE_JSON}" ]; then
   echo "[entrypoint] token usage ${TOKEN_USAGE_JSON}" | tee -a "${LOG_FILE}"
 fi

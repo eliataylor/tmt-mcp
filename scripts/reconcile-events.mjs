@@ -108,6 +108,15 @@ function controlBase(config) {
   return `http://${host}:${port}`;
 }
 
+class GitHubHttpError extends Error {
+  constructor(path, status, message) {
+    super(`GitHub ${path} (${status}): ${message}`);
+    this.name = 'GitHubHttpError';
+    this.path = path;
+    this.status = status;
+  }
+}
+
 async function github(token, path) {
   const res = await fetch(`${API}${path}`, {
     headers: {
@@ -125,7 +134,7 @@ async function github(token, path) {
     body = { message: text.slice(0, 200) };
   }
   if (!res.ok) {
-    throw new Error(`GitHub ${path} (${res.status}): ${body?.message || text}`);
+    throw new GitHubHttpError(path, res.status, body?.message || text);
   }
   return body;
 }
@@ -245,14 +254,22 @@ function suggestAction({ verdict, eventAt, tasksAfter }) {
   return { code: 'review', label: 'review queue history' };
 }
 
-function formatNextStep(row) {
+/** Keep --since / --project on copy-paste enqueue so row numbers stay stable. */
+function reconcileCliSuffix({ since, project } = {}) {
+  const parts = [];
+  if (since) parts.push(`--since ${since}`);
+  if (project) parts.push(`--project ${project}`);
+  return parts.length ? ` ${parts.join(' ')}` : '';
+}
+
+function formatNextStep(row, { since, project } = {}) {
   if (row._suggestionCode === 'enqueue' && row._suggestionLabel === MISSED_TASK_LABEL) {
-    return `npm run reconcile -- --enqueue ${row.id}`;
+    return `npm run reconcile --${reconcileCliSuffix({ since, project })} --enqueue ${row.id}`;
   }
   return row._suggestionLabel;
 }
 
-function printTable(rows, { showComments = false } = {}) {
+function printTable(rows, { showComments = false, since, project } = {}) {
   const cols = [
     ['#', 3],
     ['When', 20],
@@ -282,7 +299,7 @@ function printTable(rows, { showComments = false } = {}) {
     if (showComments) {
       parts.push(commentTableCell(row.commentPreview).slice(0, 38).padEnd(38));
     }
-    parts.push(formatNextStep(row).slice(0, 40).padEnd(40));
+    parts.push(formatNextStep(row, { since, project }).slice(0, 40).padEnd(40));
     console.log(parts.join('  '));
   }
 
@@ -302,7 +319,7 @@ function printTable(rows, { showComments = false } = {}) {
   }
 
   console.log('');
-  console.log('Enqueue any row:  npm run reconcile -- --enqueue <#>');
+  console.log(`Enqueue any row:  npm run reconcile --${reconcileCliSuffix({ since, project })} --enqueue <#>`);
   console.log('GitHub UI:        Settings → Webhooks → Recent Deliveries → Redeliver');
 }
 
@@ -405,8 +422,19 @@ const candidates = [];
 
 for (const project of projects) {
   const [owner, repo] = project.repo.split('/');
-  const repository = await getRepository(token, owner, repo);
-  const issues = await listIssuesUpdatedSince(token, owner, repo, sinceIso);
+  let repository;
+  let issues;
+  try {
+    repository = await getRepository(token, owner, repo);
+    issues = await listIssuesUpdatedSince(token, owner, repo, sinceIso);
+  } catch (err) {
+    // One unreachable registry entry (404/403) must not abort matchbear enqueue.
+    if (err instanceof GitHubHttpError && (err.status === 404 || err.status === 403)) {
+      console.warn(`reconcile: skipping ${project.slug} (${project.repo}): ${err.message}`);
+      continue;
+    }
+    throw err;
+  }
 
   for (const issue of issues) {
     const events = await listIssueEvents(token, owner, repo, issue.number);
@@ -502,11 +530,14 @@ const rows = candidates.slice(0, max).map((c, index) => {
     event: c.event,
     action: queueAction,
     taskStatus,
-    next: formatNextStep({
-      id: index + 1,
-      _suggestionCode: c.suggestion.code,
-      _suggestionLabel: c.suggestion.label,
-    }),
+    next: formatNextStep(
+      {
+        id: index + 1,
+        _suggestionCode: c.suggestion.code,
+        _suggestionLabel: c.suggestion.label,
+      },
+      { since: values.since, project: values.project || '' }
+    ),
     ...(values.comments && c.commentPreview ? { commentPreview: c.commentPreview } : {}),
     _ingest: c.ingest,
     _verdict: c.verdict,
@@ -526,7 +557,11 @@ if (!rows.length) {
   process.exit(0);
 }
 
-printTable(rows, { showComments: values.comments });
+printTable(rows, {
+  showComments: values.comments,
+  since: values.since,
+  project: values.project || '',
+});
 
 const enqueueRow = values.enqueue ? Number(values.enqueue) : null;
 if (enqueueRow) {

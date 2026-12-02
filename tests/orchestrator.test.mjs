@@ -856,6 +856,17 @@ describe('docker argv builder', () => {
     assert.match(joined, /--add-host tmt-gateway:127\.0\.0\.1/);
   });
 
+  test('local backend maps host.docker.internal to the host gateway', () => {
+    const joined = buildRunArgs({
+      ...base,
+      gatewayIp: '172.28.0.1',
+      allowHostGateway: true,
+    }).join(' ');
+    assert.match(joined, /--add-host host\.docker\.internal:host-gateway/);
+    assert.match(joined, /--add-host tmt-gateway:172\.28\.0\.1/);
+    assert.doesNotMatch(joined, /host\.docker\.internal:127\.0\.0\.1/);
+  });
+
   test('noexec on /tmp stays opt-in, since an npm postinstall may exec from there', () => {
     assert.doesNotMatch(buildRunArgs(base).join(' '), /noexec/);
     assert.match(buildRunArgs({ ...base, noExecTmp: true }).join(' '), /size=512m,noexec/);

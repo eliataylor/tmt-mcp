@@ -3,6 +3,8 @@
 
   "defaults": {
     "agent": {
+      "//backend": "cursor (default) or local. Local needs model + llm_base_url; see docs/LOCAL_LLM.md.",
+      "backend": "cursor",
       "model": "auto",
       "setup_cmd": null,
       "timeout_ms": null
