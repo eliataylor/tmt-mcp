@@ -26,44 +26,33 @@ https://github.com/user-attachments/assets/a186d735-0e93-4bd5-ac6b-28686cfd2012
 
 You need Docker and Node.js.
 
-1. **Configure.**
+1. **Configure credentials and the tunnel.** Follow [docs/SETUP.md](docs/SETUP.md) for every secret, the Cloudflare tunnel hostname, and the GitHub webhook URL (with screenshot placeholders). Short version:
    ```bash
-         cp .env.example .env                                    # fill in the secrets
-         openssl rand -hex 32                                    # one per repo webhook secret, plus AGENT_POLL_SECRET
-         cp config/projects.example.json config/projects.json    # your repo, agent login, and webhook secret name
+         cp .env.example .env
+         cp config/projects.example.json config/projects.json
+         touch .env.orchestrator && chmod 600 .env .env.orchestrator
+         # then fill .env / .env.orchestrator / projects.json per docs/SETUP.md
    ```
 2. **Start the webhook server.**
    ```bash
          docker compose -f docker-compose.dev.yml up -d --build
          docker compose -f docker-compose.dev.yml logs -f webhook-server
    ```
-3. **Add the webhook to each repo.** Go to **Settings → Webhooks**, set the content type to `application/json`, paste the URL and the matching secret, and select the **Issues** and **Issue comments** events.
+3. **Add the webhook to each repo** (also covered in [SETUP](docs/SETUP.md#6-github-webhook-per-repository)): **Settings → Webhooks**, content type `application/json`, Payload URL `https://<tunnel-host>/api/agent/webhook`, matching secret, events **Issues** and **Issue comments**.
 4. **Start the host orchestrator.** It runs the agent on your machine, so it needs the Docker CLI and your credentials.
    ```bash
          npm install
          cp config/orchestrator.example.json config/orchestrator.json
-         # create .env.orchestrator with the "Host orchestrator" variables from .env.example (see the table below)
          set -a; source .env.orchestrator; set +a
          npm run runner:build
          npm run orchestrator
    ```
 
-| Variable | Required | Notes |
-| --- | --- | --- |
-| `AGENT_POLL_SECRET` | Yes | Same value as in `.env`. |
-| `GITHUB_TOKEN` | Yes | The agent account's token, never your own. If the agent is only a collaborator on the repos, use a classic token with the single `repo` scope. Fine-grained tokens only reach repos the account owns. |
-| `CURSOR_API_KEY` | If any project uses Cursor (default) | The Cursor API key the agent runs with. Not required for a local-only fleet. |
-| `LLAMA_SERVER_API_KEY` | No | Optional key for a local OpenAI-compatible server; runners get a short dummy if unset. |
-| `NEON_API_KEY` | If a project has a `neon` block | Stays on the host and never reaches a runner. |
-| `POSTHOG_MCP_API_KEY` | No | PostHog MCP for runners, read-only by default. |
-| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | No | Author for the agent's commits. |
-| `ADMIN_NOTIFY_URL`, `ADMIN_NOTIFY_TOKEN` | No | Leak alerts. Same values as in `.env`. |
+Required host variables and where to get them: [docs/SETUP.md](docs/SETUP.md). Annotated defaults: [`.env.example`](.env.example).
 
 The orchestrator fails at startup if `AGENT_POLL_SECRET` or `GITHUB_TOKEN` is missing, or if `CURSOR_API_KEY` is missing while any project still uses the Cursor backend. It runs until you stop it with Ctrl+C, so keep its terminal open.
 
 To run against a host `llama-server` instead of Cursor, set `agent.backend` to `local` — see [docs/LOCAL_LLM.md](docs/LOCAL_LLM.md).
-
-A quick tunnel gets a new URL every time it restarts, so you must re-paste the webhook URL. See [CONFIGURATION.md](CONFIGURATION.md#quick-tunnels) for a stable URL.
 
 ## Trigger Commands
 
