@@ -14,7 +14,7 @@ FROM node:22-bookworm-slim
 ARG GITHUB_MCP_VERSION=1.12.2
 # cursor-agent resolves its own download, so the pin is a post-install version assertion: an
 # upstream bump fails the build here instead of silently changing the agent under you.
-ARG CURSOR_AGENT_VERSION=2026.12.01
+ARG CURSOR_AGENT_VERSION=2026.12.10
 # OpenCode 2 for local (llama-server) runs. Asserted post-install like cursor-agent.
 ARG OPENCODE_VERSION=2.4.3
 # Deliberately no default: BuildKit fills this in from the target platform, and a default here

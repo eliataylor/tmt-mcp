@@ -1,12 +1,12 @@
 # Connect your Task Manager to your Development Environment
 
-Assign an issue to your agent, trigger a command, and it plans or executes on its own branch — you review the PR and Vercel preview before merge.
+Trigger AI commands from Github Issues. This repo listens for Github Actions and orchestrates plans, research, wireframes, code execution - all on its own branch.
 
 **How it works**
 
-1. Assign the agent (`agent_login`) to an issue
-2. Comment with a trigger command below
-3. Review the branch and pull request
+1. Assign the agent (`agent_login`) to a Github Issue
+2. Comment with one of the trigger commands below
+3. Review the branch / pull request
 4. Preview the branch URL in Vercel
 
 **Secure, controlled, collaborative**

@@ -8,7 +8,7 @@ Privacy scope: model tokens stay on your machine. GitHub (via the credential pro
 
 **DeepSeek-R1-Distill-Qwen-14B** at **64k context**. Fits an M3 Max 36 GB class machine more comfortably than a 32B@64k load.
 
-1. Install [llama.cpp](https://github.com/ggerganov/llama.cpp) (Homebrew `llama.cpp` or build from source).
+1. Install [llama.cpp](https://github.com/ggml-org/llama.cpp) (Homebrew `llama.cpp` or build from source).
 2. Download a GGUF (example Hugging Face path — pick a quant that fits your RAM):
 
    ```bash
