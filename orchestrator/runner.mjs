@@ -298,7 +298,11 @@ export function createDocker({ logger = console, dryRun = false } = {}) {
       const allowedIps = await resolveAllowlist(direct, { resolve4, logger, cursor });
       const tcpAllow =
         hostTcpAllow ||
-        (await resolveHostTcpAllow(llmEndpoints, { resolve4, logger }));
+        (await resolveHostTcpAllow(llmEndpoints, {
+          resolve4,
+          logger,
+          gateway: parsed.gateway,
+        }));
       const script = renderEgressScript({
         ...parsed,
         allowedIps,

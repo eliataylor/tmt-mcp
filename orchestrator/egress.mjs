@@ -295,12 +295,23 @@ export async function resolveAllowlist(
 }
 
 /**
- * Resolve local LLM endpoints to `{ip, port}` allow rules. IP literals pass through;
- * hostnames (e.g. host.docker.internal) are resolved at boot.
+ * Names Docker maps to the host gateway via `--add-host …:host-gateway`. They often do not
+ * resolve on the Mac/Linux host where the orchestrator runs, so egress planning uses the
+ * runner-bridge gateway IP (the address containers actually dial) instead of DNS.
+ */
+export const DOCKER_HOST_GATEWAY_ALIASES = new Set([
+  'host.docker.internal',
+  'gateway.docker.internal',
+]);
+
+/**
+ * Resolve local LLM endpoints to `{ip, port}` allow rules. IP literals pass through.
+ * Docker host-gateway aliases map to `gateway` (the runner network gateway). Other hostnames
+ * are resolved at boot via DNS.
  */
 export async function resolveHostTcpAllow(
   endpoints = [],
-  { resolve4 = dns.resolve4, logger = console } = {}
+  { resolve4 = dns.resolve4, logger = console, gateway = null } = {}
 ) {
   const rules = [];
   const seen = new Set();
@@ -311,6 +322,13 @@ export async function resolveHostTcpAllow(
     let ips;
     if (IPV4.test(host)) {
       ips = [host];
+    } else if (DOCKER_HOST_GATEWAY_ALIASES.has(host)) {
+      if (!IPV4.test(gateway || '')) {
+        throw new Error(
+          `local llm host ${host} needs the runner network gateway (got ${gateway || 'none'})`
+        );
+      }
+      ips = [gateway];
     } else {
       try {
         ips = await resolve4(host);

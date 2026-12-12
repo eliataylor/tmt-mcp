@@ -10,6 +10,7 @@ import {
   parseRunnerNetwork,
   renderEgressScript,
   resolveAllowlist,
+  resolveHostTcpAllow,
   RUNNER_GATEWAY,
   RUNNER_SUBNET,
   runnerNetworkAction,
@@ -149,6 +150,35 @@ describe('egress allowlist', () => {
         logger: quiet,
       }),
       /github\.com/
+    );
+  });
+
+  test('host.docker.internal maps to the runner gateway without DNS', async () => {
+    let dnsCalls = 0;
+    const resolve4 = async () => {
+      dnsCalls += 1;
+      throw new Error('should not DNS');
+    };
+    const rules = await resolveHostTcpAllow(
+      [{ host: 'host.docker.internal', port: 8080 }],
+      { resolve4, gateway: RUNNER_GATEWAY, logger: quiet }
+    );
+    assert.deepEqual(rules, [{ ip: '172.28.0.1', port: 8080 }]);
+    assert.equal(dnsCalls, 0);
+    const both = await resolveHostTcpAllow(
+      [
+        { host: 'host.docker.internal', port: 8080 },
+        { host: 'gateway.docker.internal', port: 8080 },
+      ],
+      { resolve4, gateway: RUNNER_GATEWAY, logger: quiet }
+    );
+    assert.deepEqual(both, [{ ip: '172.28.0.1', port: 8080 }]);
+    await assert.rejects(
+      resolveHostTcpAllow([{ host: 'host.docker.internal', port: 8080 }], {
+        resolve4,
+        logger: quiet,
+      }),
+      /runner network gateway/
     );
   });
 });
