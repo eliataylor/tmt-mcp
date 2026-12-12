@@ -8,6 +8,17 @@ const IPV4 =
 
 export const AGENT_BACKENDS = ['cursor', 'local'];
 
+/** Portable thinking budget for local OpenAI-compatible servers (llama.cpp). */
+export const AGENT_EFFORTS = ['off', 'low', 'medium', 'high'];
+
+/** Maps agent.effort → llama-server reasoning_budget_tokens. `off` is budget 0, not -rea off. */
+export const EFFORT_REASONING_BUDGET = {
+  off: 0,
+  low: 64,
+  medium: 256,
+  high: 1024,
+};
+
 /** Cursor cloud hosts — included in egress only when at least one project uses cursor. */
 export const CURSOR_EGRESS_HOSTS = [
   'cursor.com',
@@ -50,6 +61,144 @@ export function normalizeBackend(value) {
     throw new Error(`agent.backend must be one of ${AGENT_BACKENDS.join('|')}, got "${value}"`);
   }
   return normalized;
+}
+
+/**
+ * Normalize agent.effort. Absent/null/'' → null (omit; model or host server defaults).
+ * Unknown values throw at config load.
+ */
+export function normalizeEffort(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') throw new Error('agent.effort must be a string');
+  const normalized = value.trim().toLowerCase();
+  if (!AGENT_EFFORTS.includes(normalized)) {
+    throw new Error(`agent.effort must be one of ${AGENT_EFFORTS.join('|')}, got "${value}"`);
+  }
+  return normalized;
+}
+
+/** effort → reasoning_budget_tokens, or null when effort is unset. */
+export function effortToReasoningBudget(effort) {
+  const normalized = normalizeEffort(effort);
+  if (normalized == null) return null;
+  return EFFORT_REASONING_BUDGET[normalized];
+}
+
+/** timeout_ms → whole seconds for the entrypoint `timeout` wrapper, or null when unset. */
+export function timeoutMsToSeconds(timeoutMs) {
+  if (timeoutMs === undefined || timeoutMs === null || timeoutMs === '') return null;
+  const n = Number(timeoutMs);
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new Error(`agent.timeout_ms must be a positive number, got "${timeoutMs}"`);
+  }
+  return Math.ceil(n / 1000);
+}
+
+/**
+ * Normalize generation knobs. Unset keys stay null so adapters omit them.
+ * Explicit null on a merged key clears an inherited default.
+ */
+export function normalizeGeneration(generation) {
+  if (generation === undefined || generation === null) {
+    return { temperature: null, max_output_tokens: null };
+  }
+  if (typeof generation !== 'object' || Array.isArray(generation)) {
+    throw new Error('agent.generation must be an object');
+  }
+
+  let temperature = null;
+  if (generation.temperature !== undefined && generation.temperature !== null) {
+    const t = Number(generation.temperature);
+    if (!Number.isFinite(t)) {
+      throw new Error(`agent.generation.temperature must be a number, got "${generation.temperature}"`);
+    }
+    temperature = t;
+  }
+
+  let maxOutputTokens = null;
+  if (generation.max_output_tokens !== undefined && generation.max_output_tokens !== null) {
+    const n = Number(generation.max_output_tokens);
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new Error(
+        `agent.generation.max_output_tokens must be a positive integer, got "${generation.max_output_tokens}"`
+      );
+    }
+    maxOutputTokens = n;
+  }
+
+  return { temperature, max_output_tokens: maxOutputTokens };
+}
+
+/**
+ * Shallow-merge default + project generation, then normalize.
+ * A project key set to null clears the inherited default for that key.
+ */
+export function mergeGeneration(defaultsGeneration, projectGeneration) {
+  const merged = { ...(defaultsGeneration || {}) };
+  if (projectGeneration && typeof projectGeneration === 'object' && !Array.isArray(projectGeneration)) {
+    for (const [key, value] of Object.entries(projectGeneration)) {
+      if (value === null) delete merged[key];
+      else merged[key] = value;
+    }
+  }
+  return normalizeGeneration(merged);
+}
+
+/** Normalize portable levers kept on project.agent after merge. */
+export function normalizeAgentLevers(agent = {}) {
+  const effort = normalizeEffort(agent.effort);
+  const generation = normalizeGeneration(agent.generation);
+  let timeoutMs = null;
+  if (agent.timeout_ms !== undefined && agent.timeout_ms !== null && agent.timeout_ms !== '') {
+    const n = Number(agent.timeout_ms);
+    if (!Number.isFinite(n) || n <= 0) {
+      throw new Error(`agent.timeout_ms must be a positive number, got "${agent.timeout_ms}"`);
+    }
+    timeoutMs = n;
+  }
+  return { effort, generation, timeout_ms: timeoutMs };
+}
+
+/**
+ * Runner env vars for levers. Only set keys the config actually defined (omit → model defaults).
+ */
+export function agentLeverEnv(agent = {}) {
+  const levers = normalizeAgentLevers(agent);
+  const env = {};
+  const timeoutSeconds = timeoutMsToSeconds(levers.timeout_ms);
+  if (timeoutSeconds != null) env.AGENT_TIMEOUT_SECONDS = String(timeoutSeconds);
+  if (levers.effort != null) env.AGENT_EFFORT = levers.effort;
+  if (levers.generation.temperature != null) {
+    env.AGENT_TEMPERATURE = String(levers.generation.temperature);
+  }
+  if (levers.generation.max_output_tokens != null) {
+    env.AGENT_MAX_OUTPUT_TOKENS = String(levers.generation.max_output_tokens);
+  }
+  return env;
+}
+
+/** Read lever values from process env (entrypoint → write-opencode-config). */
+export function agentLeversFromEnv(env = process.env) {
+  const effort = normalizeEffort(env.AGENT_EFFORT);
+  let temperature = null;
+  if (env.AGENT_TEMPERATURE !== undefined && env.AGENT_TEMPERATURE !== '') {
+    const t = Number(env.AGENT_TEMPERATURE);
+    if (!Number.isFinite(t)) {
+      throw new Error(`AGENT_TEMPERATURE must be a number, got "${env.AGENT_TEMPERATURE}"`);
+    }
+    temperature = t;
+  }
+  let maxOutputTokens = null;
+  if (env.AGENT_MAX_OUTPUT_TOKENS !== undefined && env.AGENT_MAX_OUTPUT_TOKENS !== '') {
+    const n = Number(env.AGENT_MAX_OUTPUT_TOKENS);
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new Error(
+        `AGENT_MAX_OUTPUT_TOKENS must be a positive integer, got "${env.AGENT_MAX_OUTPUT_TOKENS}"`
+      );
+    }
+    maxOutputTokens = n;
+  }
+  return { effort, temperature, maxOutputTokens };
 }
 
 /**
@@ -138,6 +287,9 @@ export function buildOpenCodeConfig({
   providerId = 'local-llama',
   contextLimit = 65536,
   outputLimit = 8192,
+  effort = null,
+  temperature = null,
+  maxOutputTokens = null,
 } = {}) {
   if (!llmBaseUrl) throw new Error('llmBaseUrl is required');
   if (!modelId) throw new Error('modelId is required');
@@ -169,6 +321,29 @@ export function buildOpenCodeConfig({
     };
   }
 
+  const resolvedOutput =
+    maxOutputTokens != null && Number.isInteger(maxOutputTokens) && maxOutputTokens > 0
+      ? maxOutputTokens
+      : outputLimit;
+
+  const body = {};
+  const reasoningBudget = effortToReasoningBudget(effort);
+  if (reasoningBudget != null) body.reasoning_budget_tokens = reasoningBudget;
+  if (temperature != null && Number.isFinite(temperature)) body.temperature = temperature;
+  if (maxOutputTokens != null && Number.isInteger(maxOutputTokens) && maxOutputTokens > 0) {
+    body.max_tokens = maxOutputTokens;
+  }
+
+  const capabilities = { tools: true };
+  if (body.temperature !== undefined) capabilities.temperature = true;
+
+  const modelEntry = {
+    name: modelId,
+    limit: { context: contextLimit, output: resolvedOutput },
+    capabilities,
+  };
+  if (Object.keys(body).length > 0) modelEntry.body = body;
+
   return {
     $schema: 'https://opencode.ai/config.json',
     update: 'disable',
@@ -191,11 +366,7 @@ export function buildOpenCodeConfig({
           encoding: 'none',
         },
         models: {
-          [modelId]: {
-            name: modelId,
-            limit: { context: contextLimit, output: outputLimit },
-            capabilities: { tools: true },
-          },
+          [modelId]: modelEntry,
         },
       },
     },
@@ -243,11 +414,15 @@ async function main(argv) {
   if (!outPath) throw new Error('write-opencode-config requires an output path');
   const { mkdir, writeFile } = await import('node:fs/promises');
   const { dirname } = await import('node:path');
+  const levers = agentLeversFromEnv(process.env);
   const config = buildOpenCodeConfig({
     llmBaseUrl: process.env.LOCAL_LLM_BASE_URL,
     modelId: process.env.AGENT_MODEL,
     githubEnv: openCodeGithubEnvFromProcess(process.env),
     posthog: openCodePosthogFromProcess(process.env),
+    effort: levers.effort,
+    temperature: levers.temperature,
+    maxOutputTokens: levers.maxOutputTokens,
   });
   await mkdir(dirname(outPath), { recursive: true });
   await writeFile(outPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });

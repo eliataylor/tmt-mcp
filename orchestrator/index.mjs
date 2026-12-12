@@ -13,7 +13,7 @@ import {
   revokeGrant,
   runnerSecrets,
 } from './cred-proxy-host.mjs';
-import { collectBackendRequirements, localOfflineEnv } from './agent-backend.mjs';
+import { agentLeverEnv, collectBackendRequirements, localOfflineEnv } from './agent-backend.mjs';
 import { directNoProxy, egressOptionsFrom } from './egress.mjs';
 import { leakNeedles } from './leak.mjs';
 import { refuseIfLeak } from './leak-alert.mjs';
@@ -564,6 +564,7 @@ async function handleTask(ctx, task) {
         CHAT_ID: prior.chat_id,
         GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME || 'tmt agent',
         GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL || 'agent@tmt.local',
+        ...agentLeverEnv(project.agent),
         ...githubMcpEnv(task.action),
       },
       gatewayIp: ctx.gatewayIp,

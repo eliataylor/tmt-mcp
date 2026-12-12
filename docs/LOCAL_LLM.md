@@ -27,8 +27,15 @@ Privacy scope: model tokens stay on your machine. GitHub (via the credential pro
      -c 65536 \
      --port 8080 \
      --host 0.0.0.0 \
-     --jinja
+     --jinja \
+     --reasoning-budget 256
    ```
+
+   R1 distills emit a long `reasoning_content` chain before `content`. Cap it with
+   `--reasoning-budget N` (server-wide) or per request via the prompt script. Without a
+   budget, a small `max_tokens` often finishes as `length` with empty `content`.
+   Temperature mainly affects sampling quality (DeepSeek suggests ~0.6 for R1); it does
+   not turn thinking off.
 
 4. Confirm:
 
@@ -37,6 +44,13 @@ Privacy scope: model tokens stay on your machine. GitHub (via the credential pro
    ```
 
    Use the `id` from that list as `agent.model` below.
+
+5. Optional one-shot prompt (picks the first `/v1/models` id unless `--model` is set):
+
+   ```bash
+   npm run llm:prompt -- --reasoning-budget 64 "Say hello in one short sentence."
+   npm run llm:prompt -- --verbose "Explain webhooks in two sentences."
+   ```
 
 ## Orchestrator config
 
@@ -47,9 +61,17 @@ In `config/orchestrator.json` for a project (or under `defaults.agent`):
   "backend": "local",
   "model": "<id-from-/v1/models>",
   "llm_base_url": "http://host.docker.internal:8080/v1",
-  "setup_cmd": "npm ci"
+  "setup_cmd": "npm ci",
+  "timeout_ms": 900000,
+  "effort": "medium",
+  "generation": {
+    "temperature": 0.6,
+    "max_output_tokens": 8192
+  }
 }
 ```
+
+`effort` is injected per run as OpenCode model `body.reasoning_budget_tokens` (`off`→0, `low`→64, `medium`→256, `high`→1024). That is a budget cap, not llama-server `-rea off`. Omit `effort` to leave the host `--reasoning-budget` (or unlimited) alone. Omit `generation` keys to leave model defaults alone.
 
 ### Reachability from the runner
 

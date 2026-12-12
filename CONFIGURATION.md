@@ -100,7 +100,12 @@ Per-project `agent` settings in `orchestrator.json` (merged over `defaults.agent
 | `model` | — | Cursor model id, or the `/v1/models` id for local. Required when `backend` is `local`. |
 | `llm_base_url` | — | Required for `local`. Docker-reachable base URL ending in `/v1` (e.g. `http://host.docker.internal:8080/v1`). |
 | `setup_cmd` | — | Optional shell before the agent (npm is allowed through egress). |
-| `timeout_ms` | — | Optional inner agent timeout. |
+| `timeout_ms` | — | Optional inner agent wall-clock timeout (`AGENT_TIMEOUT_SECONDS`). Omit/null → no wrapper. |
+| `effort` | — | `off` \| `low` \| `medium` \| `high`. Local → `reasoning_budget_tokens` (off = budget `0`, not template `-rea off`). Omit → host/model default. Cursor ignores. |
+| `generation.temperature` | — | Sent on local chat requests when set. Omit → model default. Cursor ignores. |
+| `generation.max_output_tokens` | — | Local OpenCode `limit.output` + request `max_tokens` when set. Omit → OpenCode keeps its built-in 8192 bookkeeping limit without forcing `body.max_tokens`. Cursor ignores. |
+
+Unset levers are omitted from the runner env and from OpenCode request bodies so the model or host `llama-server` defaults apply. Ship recommended values in `defaults.agent` (see `config/orchestrator.example.json`) for consistency.
 
 Local setup, egress, and offline OpenCode hardening: [docs/LOCAL_LLM.md](docs/LOCAL_LLM.md).
 

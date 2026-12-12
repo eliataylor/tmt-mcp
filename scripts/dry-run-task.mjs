@@ -35,6 +35,7 @@ import {
 import { taskDirFor } from '../orchestrator/taskdir.mjs';
 import { workspaceLabelFor } from '../orchestrator/herdr.mjs';
 import { shellJoin } from '../orchestrator/exec.mjs';
+import { agentLeverEnv } from '../orchestrator/agent-backend.mjs';
 import { loadConfig } from '../orchestrator/config.mjs';
 
 function parseArgs(argv) {
@@ -224,6 +225,7 @@ const runArgs = buildRunArgs({
     AGENT_MODEL: project.agent.model,
     SETUP_CMD: project.agent.setup_cmd,
     CHAT_ID: args.resume ? 'chat-from-state-json' : undefined,
+    ...agentLeverEnv(project.agent),
     ...githubMcpEnv(verdict.action),
   },
   allowHostGateway: (project.agent.backend || 'cursor') === 'local',

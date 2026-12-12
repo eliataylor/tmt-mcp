@@ -3,7 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 
-import { normalizeBackend, parseLlmBaseUrl } from './agent-backend.mjs';
+import {
+  mergeGeneration,
+  normalizeBackend,
+  normalizeEffort,
+  normalizeAgentLevers,
+  parseLlmBaseUrl,
+} from './agent-backend.mjs';
 import { loadRegistry } from '../src/projects.mjs';
 
 /** Expand a leading `~/` so orchestrator.json can use home-relative local_path values. */
@@ -124,7 +130,17 @@ export function resolveGitUrls(registryEntry, orchestratorEntry = {}) {
  * has no business knowing about.
  */
 function mergeProject(registryEntry, orchestratorEntry = {}, defaults = {}) {
-  const agent = { ...(defaults.agent || {}), ...(orchestratorEntry.agent || {}) };
+  const defaultAgent = defaults.agent || {};
+  const projectAgent = orchestratorEntry.agent || {};
+  // Spread identity fields first; generation is shallow-merged separately so a project can
+  // override one knob without wiping the rest of defaults.agent.generation.
+  const agent = { ...defaultAgent, ...projectAgent };
+  agent.generation = mergeGeneration(defaultAgent.generation, projectAgent.generation);
+  // Explicit null on the project clears an inherited effort default.
+  if (Object.prototype.hasOwnProperty.call(projectAgent, 'effort') && projectAgent.effort === null) {
+    agent.effort = null;
+  }
+
   const { fetch_url, push_url } = resolveGitUrls(registryEntry, orchestratorEntry);
   const testCommands = {
     ...(defaults.test_commands || {}),
@@ -149,6 +165,14 @@ function mergeProject(registryEntry, orchestratorEntry = {}, defaults = {}) {
     }
   }
 
+  const levers = normalizeAgentLevers({
+    effort: agent.effort,
+    generation: agent.generation,
+    timeout_ms: agent.timeout_ms,
+  });
+  // Re-validate effort after merge so unknown strings fail at load (normalizeAgentLevers already does).
+  normalizeEffort(levers.effort);
+
   return {
     ...registryEntry,
     local_path: expandHomePath(orchestratorEntry.local_path || null),
@@ -162,7 +186,9 @@ function mergeProject(registryEntry, orchestratorEntry = {}, defaults = {}) {
       backend,
       model: agent.model || null,
       setup_cmd: agent.setup_cmd || null,
-      timeout_ms: agent.timeout_ms || null,
+      timeout_ms: levers.timeout_ms,
+      effort: levers.effort,
+      generation: levers.generation,
       llm_base_url: backend === 'local' ? String(llmBaseUrl).trim() : llmBaseUrl,
     },
     fetch_url,
@@ -171,6 +197,9 @@ function mergeProject(registryEntry, orchestratorEntry = {}, defaults = {}) {
     clone_url: fetch_url,
   };
 }
+
+/** Exported for unit tests. */
+export { mergeProject };
 
 export function loadConfig({ envFile = '.env.orchestrator', cwd = process.cwd() } = {}) {
   loadEnvFile(resolve(cwd, envFile));

@@ -7,7 +7,15 @@
       "backend": "cursor",
       "model": "auto",
       "setup_cmd": null,
-      "timeout_ms": null
+      "//timeout_ms": "Inner agent wall-clock timeout. Omit/null → no AGENT_TIMEOUT_SECONDS wrapper.",
+      "timeout_ms": 900000,
+      "//effort": "off|low|medium|high. Local maps to reasoning_budget_tokens. Omit → model/server default. Cursor ignores.",
+      "effort": "medium",
+      "//generation": "Optional sampling. Omit a key → model default. Cursor ignores these.",
+      "generation": {
+        "temperature": 0.6,
+        "max_output_tokens": 8192
+      }
     },
     "env_template": {},
     "test_commands": {

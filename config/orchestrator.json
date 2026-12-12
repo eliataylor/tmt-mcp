@@ -3,6 +3,8 @@
   "defaults": {
     "agent": {
       "model": "auto",
+      "backend": "local",
+      "llm_base_url": "http://host.docker.internal:8080/v1",
       "setup_cmd": null,
       "timeout_ms": null
     },
